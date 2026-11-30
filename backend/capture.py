@@ -19,6 +19,10 @@ import argparse
 import bisect
 import json
 import logging
+import re
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import wave
@@ -91,6 +95,77 @@ def resample_nearest(times: list[float], t0: float, t1: float, fps: float) -> li
 
 
 # -------------------------------------------------------------------------- camera
+# ------------------------------------------------------------------ camera by name
+BUILTIN_CAMERA_HINTS = ("facetime", "macbook", "built-in")  # names Apple uses for laptop cameras
+
+
+def list_camera_names() -> list[str]:
+    """macOS camera names in AVFoundation order (via ffmpeg); [] elsewhere or without ffmpeg."""
+    if sys.platform != "darwin" or not shutil.which("ffmpeg"):
+        return []
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+                         capture_output=True, text=True, timeout=10).stderr
+    names, in_video = [], False
+    for line in out.splitlines():
+        if "AVFoundation video devices" in line:
+            in_video = True
+        elif "AVFoundation audio devices" in line:
+            break
+        elif in_video and (m := re.search(r"\[\d+\] (.+)$", line)):
+            name = m.group(1).strip()
+            if not name.startswith("Capture screen") and "Desk View" not in name:
+                names.append(name)
+    return names
+
+
+def builtin_camera_name() -> str | None:
+    for name in list_camera_names():
+        if any(h in name.lower() for h in BUILTIN_CAMERA_HINTS):
+            return name
+    return None
+
+
+class FfmpegCamera:
+    """cv2.VideoCapture-like reader that opens an AVFoundation camera *by name* through ffmpeg.
+
+    OpenCV numbers cameras differently from macOS and the order changes when an iPhone
+    (Continuity Camera) connects, so "camera 0" is not a stable way to mean "the laptop camera".
+    """
+
+    def __init__(self, name: str, width: int, height: int, fps: int = 30) -> None:
+        self.name, self.width, self.height = name, width, height
+        self.frame_bytes = width * height * 3
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "avfoundation", "-framerate", str(fps),
+               "-video_size", f"{width}x{height}", "-pixel_format", "uyvy422", "-i", name,
+               "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=self.frame_bytes)
+
+    def isOpened(self) -> bool:  # noqa: N802 (cv2.VideoCapture API)
+        return self.proc.poll() is None
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        assert self.proc.stdout is not None
+        buf = bytearray()
+        while len(buf) < self.frame_bytes:
+            chunk = self.proc.stdout.read(self.frame_bytes - len(buf))
+            if not chunk:
+                return False, None
+            buf.extend(chunk)
+        return True, np.frombuffer(bytes(buf), dtype=np.uint8).reshape(self.height, self.width, 3)
+
+    def error(self) -> str:
+        if self.proc.poll() is None or self.proc.stderr is None:
+            return ""
+        return self.proc.stderr.read().decode(errors="replace").strip()[-300:]
+
+    def release(self) -> None:
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
 def _open_camera(index: int, width: int, height: int) -> cv2.VideoCapture:
     cap = cv2.VideoCapture(index)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
@@ -140,24 +215,44 @@ class Camera(threading.Thread):
         super().__init__(daemon=True, name="camera")
         self.index, self.width, self.height = index, width, height
         self.buffer = TimedBuffer(maxlen=int(seconds * 60))
+        self.name = ""
+        self._cap = None
         self.fps = 0.0
         self.ok = False
         self.error: str | None = None
         self._stop = threading.Event()
         self._new_frame = threading.Condition()
 
-    def run(self) -> None:
+    def _open(self):
+        """Selection order: CAMERA_NAME > CAMERA_INDEX > (auto) laptop camera by name > camera that sees a face."""
+        name = None
+        if SETTINGS.camera_name:
+            name = next((n for n in list_camera_names() if SETTINGS.camera_name.lower() in n.lower()), None)
+            if name is None:
+                log.error("no camera named like %r; available: %s", SETTINGS.camera_name, list_camera_names())
+        elif self.index < 0:
+            name = builtin_camera_name()
+        if name is not None:
+            cap = FfmpegCamera(name, self.width, self.height)
+            time.sleep(0.3)
+            if cap.isOpened():
+                self.name = name
+                log.info("camera: %s (by name)", name)
+                return cap
+            log.error("could not open %r via ffmpeg: %s", name, cap.error())
         if self.index < 0:
             found = find_camera(self.width, self.height)
             if found is None:
-                self.error = "no camera delivers frames (check macOS camera permission)"
-                log.error(self.error)
-                return
+                return None
             self.index = found
-            log.info("camera auto-selected: index %d", found)
-        cap = _open_camera(self.index, self.width, self.height)
-        if not cap.isOpened():
-            self.error = f"cannot open camera {self.index} (check macOS camera permission)"
+        self.name = f"index {self.index}"
+        log.info("camera: OpenCV index %d", self.index)
+        return _open_camera(self.index, self.width, self.height)
+
+    def run(self) -> None:
+        cap = self._cap = self._open()
+        if cap is None or not cap.isOpened():
+            self.error = "cannot open a camera (check macOS camera permission and CAMERA_NAME / CAMERA_INDEX)"
             log.error(self.error)
             return
         self.ok = True
@@ -192,6 +287,10 @@ class Camera(threading.Thread):
 
     def stop(self) -> None:
         self._stop.set()
+        # Stop an ffmpeg reader right away (not when the thread next wakes): the server exits hard
+        # after shutdown and must not leave a child process holding the camera.
+        if isinstance(self._cap, FfmpegCamera):
+            self._cap.release()
 
 
 class FaceWorker(threading.Thread):
@@ -455,7 +554,12 @@ def list_devices() -> None:
         if dev["max_input_channels"] > 0:
             mark = "*" if idx == default_in else " "
             print(f" {mark} [{idx}] {dev['name']}  ({int(dev['default_samplerate'])} Hz)")
-    print("\nCameras (CAMERA_INDEX):")
+    names = list_camera_names()
+    if names:
+        print("\nCameras by name (CAMERA_NAME, any part of the name; auto prefers the laptop camera):")
+        for n in names:
+            print(f"   {n}" + ("   <- laptop camera" if any(h in n.lower() for h in BUILTIN_CAMERA_HINTS) else ""))
+    print("\nCameras by OpenCV index (CAMERA_INDEX):")
     for idx in range(4):
         cap = cv2.VideoCapture(idx)
         if cap.isOpened():

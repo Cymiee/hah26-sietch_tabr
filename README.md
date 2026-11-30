@@ -102,12 +102,13 @@ python3.12 -m venv .venv && source .venv/bin/activate     # or: uv venv --python
 pip install -r requirements.txt
 python scripts/download_models.py                          # ~1.2 GB, SHA-256 verified
 cp .env.example .env                                       # add ASSEMBLYAI_API_KEY and LLM_* keys
-python -m backend.capture --list-devices                   # pick EMPLOYEE_MIC / CUSTOMER_MIC / CAMERA_INDEX
+python -m backend.capture --list-devices                   # pick EMPLOYEE_MIC / CUSTOMER_MIC / CAMERA_NAME
 python -m pytest                                           # unit tests
 python -m backend.server                                   # open http://127.0.0.1:8000/debug, hold Space to talk
 ```
 
-On macOS, allow camera and microphone access for the terminal or editor that runs the server (System Settings →
+The laptop camera is opened by name (`CAMERA_NAME=FaceTime`, via ffmpeg), so an iPhone Continuity Camera can never
+be picked by mistake. On macOS, allow camera and microphone access for the terminal or editor that runs the server (System Settings →
 Privacy & Security). Without camera permission frames are black; `/health` reports this.
 
 Other entry points:

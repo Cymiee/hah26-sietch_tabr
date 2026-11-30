@@ -113,7 +113,7 @@ class Engine:
 
     def status(self) -> dict:
         return {
-            "camera": {"ok": self.camera.ok, "index": self.camera.index, "fps": round(self.camera.fps, 1),
+            "camera": {"ok": self.camera.ok, "name": self.camera.name, "fps": round(self.camera.fps, 1),
                        "error": self.camera.error},
             "face_ms": round(self.faces.ms_per_frame, 1),
             "employee_mic": self.employee_mic.error or "ok",

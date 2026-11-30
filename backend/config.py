@@ -57,7 +57,8 @@ class Settings:
     chaplin_dir: Path = ROOT / "third_party" / "chaplin"
 
     # ---- capture -----------------------------------------------------------
-    camera_index: int = -1  # -1 = auto: first camera that delivers non-black frames
+    camera_index: int = -1  # -1 = auto (see capture.Camera.run)
+    camera_name: str = ""  # macOS: open the camera whose name contains this, e.g. "FaceTime" (via ffmpeg)
     camera_width: int = 640
     camera_height: int = 480
     employee_mic: str = ""  # device index or name substring; "" = system default
@@ -105,6 +106,7 @@ class Settings:
     def from_env(cls) -> Settings:
         return cls(
             camera_index=-1 if _env("CAMERA_INDEX").lower() in ("", "auto") else _env_int("CAMERA_INDEX", -1),
+            camera_name=_env("CAMERA_NAME"),
             camera_width=_env_int("CAMERA_WIDTH", 640),
             camera_height=_env_int("CAMERA_HEIGHT", 480),
             employee_mic=_env("EMPLOYEE_MIC"),
