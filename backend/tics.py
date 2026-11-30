@@ -53,7 +53,7 @@ class Baseline:
         return {"mean": self.mean, "std": self.std, "calibrated": self.calibrated}
 
     @classmethod
-    def from_dict(cls, d: dict | None) -> "Baseline":
+    def from_dict(cls, d: dict | None) -> Baseline:
         if not d:
             return cls()
         return cls(mean={**_DEFAULT_MEAN, **d.get("mean", {})}, std={**_DEFAULT_STD, **d.get("std", {})},

@@ -374,13 +374,13 @@ async def fuse(ev: Evidence, llm: LLMClient | None, snap_enabled: bool | None = 
             try:
                 remaining = budget - (time.perf_counter() - t)
                 if remaining <= 0.05:
-                    raise asyncio.TimeoutError
+                    raise TimeoutError
                 raw = await asyncio.wait_for(llm.complete_json(system, user), timeout=remaining)
                 data = parse_llm_json(raw)
                 result = FusionResult(text=data["text"], unsure=data["unsure"], confidence=data["confidence"],
                                       source=data["source"], llm_confidence=data["confidence"], raw=raw)
                 break
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 reason = "llm_timeout"
                 break
             except (ValueError, json.JSONDecodeError) as exc:

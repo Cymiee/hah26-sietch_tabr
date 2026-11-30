@@ -1,0 +1,152 @@
+"""VoiceBridge backend server.
+
+    python -m backend.server            # http://127.0.0.1:8000/debug
+
+Endpoints
+  WS  /ws       the frontend contract (see README "Websocket contract")
+  GET /debug    single-page debug harness (hold Space to talk; browser TTS)
+  GET /health   device / model / API status as JSON
+  /tts/...      teammate's TTS router, mounted automatically if backend/tts.py exists
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import importlib.util
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from backend.config import SETTINGS
+from backend.engine import Engine
+
+log = logging.getLogger("voicebridge")
+STATIC = Path(__file__).parent / "static"
+
+clients: set[WebSocket] = set()
+engine: Engine | None = None
+
+
+async def broadcast(msg: dict) -> None:
+    dead = []
+    for ws in list(clients):
+        try:
+            await ws.send_json(msg)
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        clients.discard(ws)
+
+
+def emit(msg: dict) -> None:
+    """Engine callback (always invoked on the event-loop thread)."""
+    asyncio.get_running_loop().create_task(broadcast(msg))
+
+
+async def live_loop() -> None:
+    period = 1.0 / SETTINGS.live_hz
+    while True:
+        await asyncio.sleep(period)
+        if clients and engine is not None:
+            try:
+                await broadcast(engine.live())
+            except Exception:
+                log.exception("live update failed")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global engine
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    log.info("settings: %s", {k: v for k, v in SETTINGS.redacted().items() if k != "extra"})
+    engine = Engine(emit=emit)
+    await engine.start()
+    task = asyncio.create_task(live_loop())
+    log.info("VoiceBridge ready: open http://%s:%d/debug", SETTINGS.host, SETTINGS.port)
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        await engine.stop()
+
+
+app = FastAPI(title="VoiceBridge backend", lifespan=lifespan)
+
+# Teammate's TTS router (backend/tts.py exposing `router`), if present.
+if importlib.util.find_spec("backend.tts") is not None:
+    try:
+        from backend import tts  # type: ignore[attr-defined]
+
+        app.include_router(tts.router)
+        log.info("TTS router mounted")
+    except Exception as exc:  # a broken optional module must not take the backend down
+        log.error("backend/tts.py present but failed to load: %s", exc)
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> RedirectResponse:
+    return RedirectResponse("/debug")
+
+
+@app.get("/debug", response_class=HTMLResponse)
+async def debug_page() -> str:
+    return (STATIC / "debug.html").read_text()
+
+
+@app.get("/health")
+async def health() -> dict:
+    return engine.status() if engine else {"ready": False}
+
+
+async def _handle(ws: WebSocket, msg: dict) -> None:
+    assert engine is not None
+    kind = msg.get("type")
+    if kind == "ptt_down":
+        engine.ptt_down()
+    elif kind == "ptt_up":
+        asyncio.create_task(engine.ptt_up())  # don't block the receive loop
+    elif kind == "audio_started":
+        e2e = engine.audio_started(int(msg["id"]), int(msg["t"]))
+        if e2e is not None:
+            log.info("sentence %s end-to-end (release -> first audio): %d ms", msg["id"], e2e)
+    elif kind in ("confirm", "retry"):
+        engine.log_event({"id": msg.get("id"), "event": kind})
+    elif kind == "profile":
+        engine.set_profile(msg.get("data") or {})
+    elif kind == "calib_start":
+        await broadcast(engine.start_calibration())
+    else:
+        log.warning("unknown message type %r", kind)
+
+
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket) -> None:
+    await ws.accept()
+    clients.add(ws)
+    try:
+        while True:
+            msg = await ws.receive_json()
+            try:
+                await _handle(ws, msg)
+            except (KeyError, ValueError, TypeError) as exc:
+                log.warning("bad message %s: %s", msg, exc)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        clients.discard(ws)
+
+
+def main() -> None:
+    import uvicorn
+
+    uvicorn.run("backend.server:app", host=SETTINGS.host, port=SETTINGS.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

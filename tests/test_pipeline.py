@@ -76,7 +76,8 @@ def test_llm_reply_is_used_and_grounded():
 
 
 def test_hallucinated_word_is_flagged_unsure_and_lowers_confidence():
-    llm = FakeLLM({"text": "Platform three, next train in five minutes, enjoy Paris.", "unsure": [], "confidence": 0.95, "source": "both"})
+    reply = "Platform three, next train in five minutes, enjoy Paris."
+    llm = FakeLLM({"text": reply, "unsure": [], "confidence": 0.95, "source": "both"})
     res = run(decide(inputs(asr("Platform 3 next train in 5 minutes"), HYPS), Profile(), llm, Layers(snap=False)))
     words = res.text.split()
     assert words.index("Paris.") in res.unsure

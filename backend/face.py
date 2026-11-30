@@ -131,7 +131,7 @@ class FaceTracker:
     def close(self) -> None:
         self._landmarker.close()
 
-    def __enter__(self) -> "FaceTracker":
+    def __enter__(self) -> FaceTracker:
         return self
 
     def __exit__(self, *exc) -> None:

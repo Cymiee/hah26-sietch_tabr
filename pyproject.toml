@@ -1,0 +1,18 @@
+[project]
+name = "voicebridge-backend"
+version = "0.1.0"
+description = "VoiceBridge: lip + voice fusion that gives speech-impaired counter staff a clear voice (HAH26, Accessibility track)"
+requires-python = ">=3.12,<3.13"
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+extend-exclude = ["third_party"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "I"]
+# B905: zip(strict=) is noise for our parallel lists; SIM105: explicit try/except reads clearer here
+ignore = ["B905", "SIM105", "SIM905", "UP007", "E741"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,32 @@
+# Evaluation sentences. Lines 1-20 are in-domain (from data/phrase_bank.txt), lines 21-30 are open-domain.
+# Record with: python -m backend.cli --script eval/test_sentences.txt --condition <condition> --speaker <A|B|C>
+Platform three, next train in five minutes.
+Your Nol card has twelve dirhams left.
+Change at BurJuman for the Green Line.
+Take the Red Line towards Centrepoint.
+Get off at Burj Khalifa Dubai Mall station.
+The next train is in ten minutes.
+Please top up your Nol card.
+This trip is two zones.
+Sorry for the delay.
+The lift is next to the escalator.
+Union is four stops from here.
+Get off at Airport Terminal three for departures.
+Lost items are kept at the customer service office.
+The metro closes at midnight tonight.
+Please tap your card at the gate.
+The first carriage is for women and children.
+Children under five travel for free.
+Your card has expired.
+Follow the green signs to the Green Line.
+Have a safe journey.
+I will be back after my lunch break.
+The weather is very hot today.
+My brother works at the hospital.
+Can you send me the report tomorrow?
+We are going to the beach on Saturday.
+The coffee machine is broken again.
+I like reading books in the evening.
+Please close the window, it is cold.
+My phone battery is almost empty.
+The football match starts at eight.

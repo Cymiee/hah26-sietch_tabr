@@ -58,7 +58,7 @@ class Profile:
         return path
 
     @classmethod
-    def load(cls, name: str = SETTINGS.default_profile, directory: Path = SETTINGS.profiles_dir) -> "Profile":
+    def load(cls, name: str = SETTINGS.default_profile, directory: Path = SETTINGS.profiles_dir) -> Profile:
         path = directory / f"{name}.json"
         if not path.exists():
             return cls(name=name)

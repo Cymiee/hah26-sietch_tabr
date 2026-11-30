@@ -19,8 +19,8 @@ than hoped for.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from typing import Iterable
 
 from backend.schema import TicInterval, Word
 
@@ -45,7 +45,7 @@ class LexiconEntry:
     mode: str  # "always" | "tic_only"
 
     @classmethod
-    def parse(cls, item: "dict | LexiconEntry") -> "LexiconEntry":
+    def parse(cls, item: dict | LexiconEntry) -> LexiconEntry:
         if isinstance(item, LexiconEntry):
             return item
         phrase = tuple(w for w in (norm(t) for t in str(item.get("word", "")).split()) if w)
@@ -55,7 +55,7 @@ class LexiconEntry:
         return cls(phrase=phrase, mode=mode)
 
 
-def parse_lexicon(items: Iterable["dict | LexiconEntry"]) -> list[LexiconEntry]:
+def parse_lexicon(items: Iterable[dict | LexiconEntry]) -> list[LexiconEntry]:
     entries = [LexiconEntry.parse(i) for i in items or []]
     # Longest phrases first so "oh my god" wins over "oh".
     return sorted((e for e in entries if e.phrase), key=lambda e: -len(e.phrase))
@@ -69,7 +69,7 @@ def _in_tic(words: list[Word], tics: list[TicInterval], pad: float) -> bool:
     return any(t.overlaps(start, end, pad) for t in tics)
 
 
-def lexicon_mask(words: list[Word], lexicon: Iterable["dict | LexiconEntry"],
+def lexicon_mask(words: list[Word], lexicon: Iterable[dict | LexiconEntry],
                  tics: list[TicInterval] | None = None, pad: float = 0.15) -> list[bool]:
     """Per-word True = delete, for the given lexicon and tic intervals."""
     entries = parse_lexicon(lexicon)
@@ -81,18 +81,18 @@ def lexicon_mask(words: list[Word], lexicon: Iterable["dict | LexiconEntry"],
         matched = False
         for e in entries:
             n = len(e.phrase)
-            if tuple(normed[i : i + n]) == e.phrase and not any(mask[i : i + n]):
-                if e.mode == "always" or _in_tic(words[i : i + n], tics, pad):
-                    mask[i : i + n] = [True] * n
-                    i += n
-                    matched = True
-                    break
+            hit = tuple(normed[i : i + n]) == e.phrase and not any(mask[i : i + n])
+            if hit and (e.mode == "always" or _in_tic(words[i : i + n], tics, pad)):
+                mask[i : i + n] = [True] * n
+                i += n
+                matched = True
+                break
         if not matched:
             i += 1
     return mask
 
 
-def apply_lexicon(words: list[Word], lexicon: Iterable["dict | LexiconEntry"],
+def apply_lexicon(words: list[Word], lexicon: Iterable[dict | LexiconEntry],
                   tic_intervals: list[TicInterval] | None = None, pad: float = 0.15) -> tuple[list[Word], list[str]]:
     """Returns (kept words, deleted surface strings)."""
     mask = lexicon_mask(words, lexicon, tic_intervals, pad)
@@ -181,7 +181,7 @@ class CleanResult:
         return " ".join(w.text for w in self.words)
 
 
-def clean(words: list[Word], lexicon: Iterable["dict | LexiconEntry"] = (), tics: list[TicInterval] | None = None,
+def clean(words: list[Word], lexicon: Iterable[dict | LexiconEntry] = (), tics: list[TicInterval] | None = None,
           stutter_filter: bool = False, pad: float = 0.15) -> CleanResult:
     idx = list(range(len(words)))
     mask = lexicon_mask(words, lexicon, tics, pad)

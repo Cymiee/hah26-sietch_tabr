@@ -23,8 +23,8 @@ import threading
 import time
 import wave
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import cv2
 import numpy as np
@@ -84,9 +84,7 @@ def resample_nearest(times: list[float], t0: float, t1: float, fps: float) -> li
     for k in range(n):
         target = t0 + k / fps
         i = bisect.bisect_left(times, target)
-        if i == len(times):
-            i -= 1
-        elif i > 0 and abs(times[i - 1] - target) <= abs(times[i] - target):
+        if i == len(times) or i > 0 and abs(times[i - 1] - target) <= abs(times[i] - target):
             i -= 1
         out.append(i)
     return out
@@ -115,12 +113,22 @@ class Camera(threading.Thread):
             return
         self.ok = True
         stamps: deque[float] = deque(maxlen=30)
+        n_frames = 0
         while not self._stop.is_set():
             ok, frame = cap.read()
             t = time.monotonic()
             if not ok:
                 time.sleep(0.01)
                 continue
+            n_frames += 1
+            if n_frames % 30 == 0:  # macOS without camera permission delivers all-black frames
+                black = float(frame.mean()) < 1.0
+                if black and not self.error:
+                    self.error = "camera frames are black - grant camera permission to this app (System Settings > Privacy)"
+                    log.error(self.error)
+                elif not black and self.error and "black" in self.error:
+                    self.error = None
+                self.ok = not black
             self.buffer.append(t, frame)
             stamps.append(t)
             if len(stamps) > 1:
@@ -210,7 +218,7 @@ class MicStream:
             except Exception:  # never let a consumer kill the audio thread
                 log.exception("%s mic consumer failed", self.name)
 
-    def start(self) -> "MicStream":
+    def start(self) -> MicStream:
         import sounddevice as sd
 
         try:

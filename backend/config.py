@@ -98,7 +98,7 @@ class Settings:
     extra: dict = field(default_factory=dict)
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         return cls(
             camera_index=_env_int("CAMERA_INDEX", 0),
             camera_width=_env_int("CAMERA_WIDTH", 640),

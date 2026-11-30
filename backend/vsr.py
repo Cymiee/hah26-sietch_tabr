@@ -90,7 +90,7 @@ class LipReader:
         self.load_seconds = 0.0
 
     # ------------------------------------------------------------------ setup
-    def load(self) -> "LipReader":
+    def load(self) -> LipReader:
         if self._model is not None:
             return self
         _ensure_chaplin_on_path()

@@ -1,9 +1,9 @@
 """Clean-up stage: tic-lexicon deletion and stutter filter (pure functions)."""
 
 from backend.cleanup import (
+    apply_lexicon,
     clean,
     collapse_repeats,
-    apply_lexicon,
     strip_part_word_repetition,
     tidy_sentence,
 )
