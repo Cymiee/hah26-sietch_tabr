@@ -1,0 +1,80 @@
+# Domain vocabulary. Lines starting with "*" are sent to AssemblyAI as keyterms (max 100, <= 50 chars).
+# Lines
+*Red Line
+*Green Line
+*Dubai Metro
+*Dubai Tram
+*Gold Class
+# Stations (current names only; unverified renamings deliberately left out)
+*Centrepoint
+*Emirates
+*Airport Terminal 3
+*Airport Terminal 1
+*GGICO
+*Deira City Centre
+*Al Rigga
+*Union
+*BurJuman
+*ADCB
+*Al Jafiliya
+*World Trade Centre
+*Emirates Towers
+*Financial Centre
+*Burj Khalifa
+*Dubai Mall
+*Business Bay
+*Mall of the Emirates
+*Dubai Internet City
+*DMCC
+*Ibn Battuta
+*Expo 2020
+*Al Qusais
+*Al Nahda
+*Stadium
+*Abu Hail
+*Baniyas Square
+*Gold Souq
+*Al Ras
+*Al Ghubaiba
+*Oud Metha
+*Dubai Healthcare City
+*Al Jadaf
+*Creek
+# Cards, tickets, fares
+*Nol
+*Nol card
+*Silver card
+*Blue card
+*Gold card
+*red ticket
+*top up
+*dirhams
+*AED
+zone
+zones
+fare
+balance
+receipt
+refund
+day pass
+student card
+Emirates ID
+passport
+# Station words
+platform
+escalator
+lift
+gate
+exit
+carriage
+cabin
+abra
+tram
+taxi stand
+bus station
+customer service
+lost item
+wheelchair
+people of determination
+handrail
+yellow line

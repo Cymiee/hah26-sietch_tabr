@@ -24,3 +24,4 @@ httpx==0.29.0
 python-dotenv==1.2.4
 # Tests
 pytest==9.2.0
+anthropic==2.14.0          # only imported when LLM_PROVIDER=anthropic

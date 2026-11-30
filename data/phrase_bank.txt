@@ -1,0 +1,156 @@
+# Dubai Metro ticket-counter phrase bank (one sentence per line, numbers as words).
+# Used for: LLM fusion context, phrase snapping, calibration and the in-domain test set.
+# Greetings and service
+Good morning, how can I help you?
+Good evening, how can I help you?
+Welcome to Dubai Metro.
+Please wait one moment.
+Thank you for waiting.
+Have a nice day.
+Have a safe journey.
+You are welcome.
+Next customer, please.
+Can you repeat that, please?
+Please speak a little louder.
+Sorry, I did not understand the question.
+I will check that for you.
+Please give me one minute.
+# Platforms and directions
+Platform one, towards Centrepoint.
+Platform two, towards Expo twenty twenty.
+Platform three, next train in five minutes.
+Platform four, next train in two minutes.
+Go down the escalator to platform one.
+Take the lift to the platform level.
+The platform is on your left.
+The platform is on your right.
+Follow the red signs to the Red Line.
+Follow the green signs to the Green Line.
+Use the exit on the right for the mall.
+The exit to the mall is upstairs.
+Take exit two for the bus station.
+The taxi stand is outside exit one.
+The bus stop is outside this station.
+Walk straight and turn left after the gates.
+# Lines and stations
+Take the Red Line towards Centrepoint.
+Take the Red Line towards Expo twenty twenty.
+Take the Green Line towards Creek.
+Take the Green Line towards Al Qusais.
+Change at Union for the Green Line.
+Change at BurJuman for the Green Line.
+Change at Union for the Red Line.
+Change at BurJuman for the Red Line.
+Union is four stops from here.
+BurJuman is two stops from here.
+Burj Khalifa is three stops from here.
+Get off at Burj Khalifa Dubai Mall station.
+Get off at Mall of the Emirates station.
+Get off at Airport Terminal three for departures.
+Get off at Airport Terminal one for arrivals.
+Get off at Ibn Battuta for the mall.
+Get off at Al Ghubaiba for the abra station.
+Get off at Gold Souq for the old market.
+Get off at Financial Centre for the offices.
+Get off at World Trade Centre for the exhibition.
+The airport is six stops from here.
+The journey takes about twenty minutes.
+The journey takes about forty minutes.
+This train goes directly to the airport.
+You do not need to change trains.
+You need to change trains once.
+The tram connects at DMCC station.
+# Timings
+The next train is in three minutes.
+The next train is in five minutes.
+The next train is in ten minutes.
+Trains come every four minutes.
+Trains come every seven minutes at night.
+The metro opens at five in the morning.
+The metro closes at midnight tonight.
+On Friday the metro closes at one in the morning.
+On Sunday the metro opens at eight in the morning.
+The last train leaves in fifteen minutes.
+Sorry, the last train has already left.
+There is a short delay on the Red Line.
+There is a short delay on the Green Line.
+Trains are running normally today.
+# Nol cards and top-ups
+Your Nol card has twelve dirhams left.
+Your Nol card has five dirhams left.
+Your balance is too low for this trip.
+Please top up your Nol card.
+How much would you like to top up?
+The minimum top-up is five dirhams.
+You can top up at the machine over there.
+The machine accepts cash and cards.
+A Silver Nol card costs twenty five dirhams.
+The card includes nineteen dirhams of credit.
+A red ticket is for tourists and single trips.
+The Gold card is for the Gold Class cabin.
+The Blue card is a personal card with your name.
+You can apply for a Blue card online.
+Your card has expired.
+Your card is blocked, please contact customer service.
+Please tap your card at the gate.
+Please tap your card again when you exit.
+You forgot to tap out last time.
+The card reader is not working, please use gate four.
+Do you want a receipt?
+Here is your receipt.
+Here is your new card.
+Here is your change.
+Payment by card only at this counter.
+# Fares and zones
+This trip is one zone.
+This trip is two zones.
+This trip is more than two zones.
+One zone costs three dirhams.
+Two zones cost five dirhams.
+More than two zones costs seven dirhams fifty.
+The Gold Class fare is double the Silver fare.
+Children under five travel for free.
+Students get fifty percent off with a student card.
+Senior citizens get a discount with a Blue card.
+People of determination travel for free with a Blue card.
+A day pass costs twenty two dirhams.
+# Lost and found, help
+Lost items are kept at the customer service office.
+Please fill in this lost item form.
+We will call you if we find it.
+Please describe the bag.
+What colour is the bag?
+Which train were you on?
+What time did you lose it?
+Please come back tomorrow morning.
+Please show me your Emirates ID.
+Please show me your passport.
+# Accessibility and assistance
+The lift is next to the escalator.
+I will call a staff member to help you.
+A staff member will take you to the platform.
+The first carriage is for women and children.
+The Gold Class cabin is at the front of the train.
+Wheelchair users can use the wide gate.
+Please hold the handrail on the escalator.
+Priority seats are for people who need them.
+Please stand behind the yellow line.
+Please let passengers off first.
+# Rules
+Eating and drinking are not allowed on the metro.
+Please do not sleep on the train.
+Large bags are not allowed at peak hours.
+Bicycles are allowed only at certain times.
+Smoking is not allowed in the station.
+Please keep the doors clear.
+# Apologies and closing
+Sorry for the delay.
+Sorry, this machine is out of order.
+Sorry, this counter is closed.
+Sorry, we do not accept that card.
+Sorry, I cannot refund this ticket.
+I am sorry, that is not possible.
+Please use the other counter.
+Please ask the staff at the gate.
+Is there anything else?
+Thank you for using Dubai Metro.
