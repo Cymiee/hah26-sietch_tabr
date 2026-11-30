@@ -32,22 +32,28 @@ from backend import webapp
 log = logging.getLogger("voicebridge.mock")
 
 SCENARIOS = [
-    {"label": "normal", "text": "Platform two, take the Red Line towards Centrepoint.", "deleted": [], "unsure": [],
+    {"label": "normal", "emotion": {"tone": "warm", "intensity": 0.5},
+     "text": "Platform two, take the Red Line towards Centrepoint.", "deleted": [], "unsure": [],
      "confidence": 0.91, "mode": "voiced", "weights": {"audio": 0.62, "lips": 0.38},
      "provenance": ["both", "both", "both", "both", "both", "both", "both", "both"]},
-    {"label": "silent mouthing", "text": "Platform three, next train in five minutes.", "deleted": [], "unsure": [1],
+    {"label": "silent mouthing", "emotion": {"tone": "neutral", "intensity": 0.0},
+     "text": "Platform three, next train in five minutes.", "deleted": [], "unsure": [1],
      "confidence": 0.78, "mode": "silent", "weights": {"audio": 0.0, "lips": 1.0},
      "provenance": ["lips", "lips", "lips", "lips", "lips", "lips", "lips"]},
-    {"label": "crowd noise", "text": "Your Nol card has twelve dirhams left.", "deleted": [], "unsure": [],
+    {"label": "crowd noise", "emotion": {"tone": "neutral", "intensity": 0.0},
+     "text": "Your Nol card has twelve dirhams left.", "deleted": [], "unsure": [],
      "confidence": 0.84, "mode": "noisy", "weights": {"audio": 0.27, "lips": 0.73},
      "provenance": ["both", "lips", "lips", "both", "lips", "both", "both"]},
-    {"label": "tic word", "text": "Change at BurJuman for the Green Line.", "deleted": ["hey"], "unsure": [],
+    {"label": "tic word", "emotion": {"tone": "firm", "intensity": 0.45},
+     "text": "Change at BurJuman for the Green Line.", "deleted": ["hey"], "unsure": [],
      "confidence": 0.88, "mode": "voiced", "weights": {"audio": 0.58, "lips": 0.42}, "tic": True,
      "provenance": ["both", "both", "audio", "both", "both", "both", "both"]},
-    {"label": "stutter filter", "text": "The platform for the airport is on the left.", "deleted": [], "unsure": [],
+    {"label": "stutter filter", "emotion": {"tone": "neutral", "intensity": 0.0},
+     "text": "The platform for the airport is on the left.", "deleted": [], "unsure": [],
      "confidence": 0.86, "mode": "voiced", "weights": {"audio": 0.66, "lips": 0.34},
      "provenance": ["both", "audio", "both", "both", "audio", "both", "both", "both", "both"]},
-    {"label": "low confidence", "text": "Please take the lift to platform four.", "deleted": [], "unsure": [3, 6],
+    {"label": "low confidence", "emotion": {"tone": "apologetic", "intensity": 0.5},
+     "text": "Please take the lift to platform four.", "deleted": [], "unsure": [3, 6],
      "confidence": 0.55, "mode": "voiced", "weights": {"audio": 0.51, "lips": 0.49},
      "provenance": ["both", "both", "both", "none", "both", "both", "lips"]},
 ]
@@ -95,7 +101,8 @@ async def live_loop() -> None:
             lips = 0.4 + 0.05 * math.sin(t / 3)
         await broadcast({"type": "live", "weights": {"audio": round(1 - lips, 2), "lips": round(lips, 2)}, "face": True,
                          "level": round(0.02 + (0.05 if state.ptt else 0.0) + random.random() * 0.01, 4),
-                         "av_sync": round(0.45 + random.random() * 0.1, 2) if state.ptt else None, "ptt": state.ptt})
+                         "av_sync": round(0.45 + random.random() * 0.1, 2) if state.ptt else None, "ptt": state.ptt,
+                         "emotion": sc["emotion"] if state.ptt else {"tone": "neutral", "intensity": 0.0}})
 
 
 async def customer_loop() -> None:
@@ -138,7 +145,7 @@ async def on_ptt_up() -> None:
         "type": "sentence", "id": uid, "text": sc["text"], "deleted": sc["deleted"], "unsure": sc["unsure"],
         "confidence": sc["confidence"], "auto_speak": sc["confidence"] >= 0.7,
         "timings": {"asr": asr, "vsr": vsr, "llm": llm, "fusion": llm + 15, "total_backend": max(asr, vsr) + llm + 20},
-        "weights": sc["weights"], "mode": sc["mode"], "provenance": sc["provenance"],
+        "weights": sc["weights"], "mode": sc["mode"], "provenance": sc["provenance"], "emotion": sc["emotion"],
     })
     log.info("sent scenario %r (id %d)", sc["label"], uid)
 

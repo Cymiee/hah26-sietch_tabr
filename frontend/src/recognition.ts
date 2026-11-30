@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Emotion } from './voice'
 
 export type Point = [number, number]
+export type Provenance = 'audio' | 'lips' | 'both' | 'bank' | 'none'
 export type Sentence = {
   type: 'sentence'
   id: number
@@ -9,6 +11,11 @@ export type Sentence = {
   deleted: string[]
   auto_speak: boolean
   confidence: number
+  mode?: 'voiced' | 'silent' | 'noisy'
+  weights?: { audio: number; lips: number }
+  provenance?: Provenance[]
+  emotion?: Emotion
+  timings?: Record<string, number>
 }
 export type Live = {
   type: 'live'
@@ -16,8 +23,15 @@ export type Live = {
   level: number
   ptt: boolean
   weights: { audio: number; lips: number }
+  emotion?: Emotion
   tracking?: { head: Point[]; lips: Point[] } | null
   profile?: { stutter_filter: boolean; tic_sensitivity: number }
+}
+export type Health = {
+  camera?: { ok: boolean }
+  asr_employee?: { connected: boolean }
+  vsr?: { ready: boolean }
+  llm?: { configured: boolean }
 }
 type Event = Live | Sentence | { type: 'tic'; source: string; severity: number } |
   { type: 'partial'; text: string } |

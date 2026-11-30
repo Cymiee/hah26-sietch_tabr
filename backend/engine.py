@@ -22,6 +22,7 @@ from backend import calibration
 from backend.asr import CustomerContext, OpenRouterTranscriber, StreamingSession, Turn, customer_params, employee_params
 from backend.capture import Camera, FaceWorker, MicStream, Recorder, save_utterance
 from backend.config import SETTINGS
+from backend.expression import ExpressionEstimator
 from backend.fusion import LLMClient, keyterms
 from backend.pipeline import Layers, TurnInputs, decide
 from backend.profile import Profile
@@ -53,6 +54,7 @@ class Engine:
         self.pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="vb")
 
         self.camera = Camera()
+        self.expression = ExpressionEstimator()
         self.tics = LiveTicDetector(self.profile.tic_baseline, k=self.profile.tic_sensitivity)
         self.faces = FaceWorker(self.camera, on_face=self._on_face)
         self.employee_mic = MicStream(SETTINGS.employee_mic, "employee", on_block=self._on_employee_block)
@@ -146,6 +148,7 @@ class Engine:
             self.loop.call_soon_threadsafe(self.emit, msg)
 
     def _on_face(self, face: FaceFrame) -> None:  # face thread
+        self.expression.observe(face, idle=not self._ptt_open)
         for iv in self.tics.update(face):
             # Only tics while the employee is talking matter (and are shown); head turns between
             # turns - looking at the customer, the screen - are normal behaviour.
@@ -195,7 +198,8 @@ class Engine:
         tot = a + lw or 1.0
         return {"type": "live", "weights": {"audio": round(a / tot, 2), "lips": round(lw / tot, 2)}, "face": face_now,
                 "level": round(float(noise), 4), "av_sync": None if sync is None else round(sync, 2),
-                "ptt": self._ptt_open, "tracking": recent[-1].overlay if face_now else None,
+                "ptt": self._ptt_open, "emotion": self.expression.estimate(recent[-15:]),  # type: ignore[arg-type]
+                "tracking": recent[-1].overlay if face_now else None,
                 "profile": {"stutter_filter": self.profile.stutter_filter, "tic_sensitivity": self.profile.tic_sensitivity}}
 
     # ---------------------------------------------------------------- push-to-talk
@@ -301,6 +305,7 @@ class Engine:
                    "total_backend": total_ms}
         vsr_detail = dict(self.lip_reader.last_timing) if self.lip_reader else {}
         msg = result.to_message(timings)
+        msg["emotion"] = self.expression.estimate(utt.faces)  # speaking tone from the face over this sentence
         self.emit(msg)
 
         self.pending[utt.id] = Pending(utt.id, utt.wall_t1_ms, timings, result.text)
@@ -308,7 +313,8 @@ class Engine:
             self.customer.spoke(result.text)
         meta = {
             "asr_words": [w.to_dict() for w in asr_words], "lip_hyps": [h.to_dict() for h in hyps],
-            "vsr_error": vsr_err, "tics": [iv.to_dict() for iv in tics], "customer_question": inp.customer_question,
+            "vsr_error": vsr_err, "emotion": msg["emotion"], "tics": [iv.to_dict() for iv in tics],
+            "customer_question": inp.customer_question,
             "result": result.to_dict(), "timings": timings, "vsr_detail": vsr_detail, "ptt_up_wall_ms": utt.wall_t1_ms,
             "profile": {k: v for k, v in self.profile.to_dict().items() if k != "baseline"},
             "llm": {"provider": self.llm.provider, "model": self.llm.model}, **(extra_meta or {}),
