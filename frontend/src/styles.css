@@ -35,7 +35,23 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 
 /* ---------- top ---------- */
 .topbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 36px 0 6px; }
-.logo { height: 58px; width: auto; margin: 10px 0 4px 30px; filter: drop-shadow(0 2px 14px rgba(0, 0, 0, 0.55)); user-select: none; pointer-events: none; }
+/* the logo sits on a soft frosted halo: blurred, darkened glass that fades out at the edges */
+.brand { position: relative; isolation: isolate; margin: 8px 0 2px 26px; padding: 6px 4px; }
+.brand::before {
+  content: ''; position: absolute; inset: -34px -70px; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(8, 10, 9, 0.82), rgba(8, 10, 9, 0.5) 55%, transparent);
+  backdrop-filter: blur(14px) saturate(0.8); -webkit-backdrop-filter: blur(14px) saturate(0.8);
+  -webkit-mask-image: radial-gradient(closest-side, #000 50%, transparent); mask-image: radial-gradient(closest-side, #000 50%, transparent);
+}
+.logo {
+  display: block; height: 66px; width: auto; user-select: none; pointer-events: none;
+  filter: brightness(1.25) contrast(1.05) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 16px rgba(134, 179, 154, 0.3));
+  animation: glow 7s ease-in-out infinite alternate;
+}
+@keyframes glow {
+  from { filter: brightness(1.25) contrast(1.05) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 12px rgba(134, 179, 154, 0.2)); }
+  to { filter: brightness(1.3) contrast(1.05) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 22px rgba(134, 179, 154, 0.42)); }
+}
 .systems { display: flex; gap: 20px; font-size: 10.5px; color: var(--muted); letter-spacing: 0.02em; }
 .systems span { display: inline-flex; align-items: center; gap: 7px; transition: color 0.4s var(--ease); }
 .systems .is-off { color: var(--amber); }
