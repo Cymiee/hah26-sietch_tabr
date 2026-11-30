@@ -2,6 +2,16 @@
 
 Measured numbers only. Hardware: MacBook Pro, Apple M1 (8-core CPU, 8-core GPU), 8 GB RAM, macOS 27.2, no NVIDIA GPU.
 
+## 30 Nov, 23:59 (Dubai): first accuracy number, real end-to-end latency, TTS
+
+- **Voice pathway (ASR) word accuracy: 95.5%** on 10 in-domain Dubai Metro sentences (the calibration set), one speaker,
+  quiet room, typical (not impaired) speech. Errors: dropped "the" twice, "This trip" -> "The trip". Lip and full-system
+  accuracy not yet measured (these clips were recorded with the wrong camera, so they have no lip data).
+- **End-to-end latency (release -> first sound), 33 real turns:** short sentences (<= 4.5 s of speech) median 2.0 s,
+  best 1.2 s, p90 6.7 s (free-tier API delays); longer sentences (6-8 s) median 3.5 s (lip reading scales with length).
+- TTS: Gemini `gemini-3.8-flash-lite-tts` streamed, first audio ~0.7 s; playback fixed to a 24 kHz context with merged
+  sample-contiguous blocks (was clicking at every 50 ms chunk join).
+
 ## 30 Nov, 17:00 (Dubai): first real end-to-end runs (camera working)
 
 Camera: OpenCV index 1 is the FaceTime HD camera (index 0 is the iPhone Continuity Camera, which delivers black frames when

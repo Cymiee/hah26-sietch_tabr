@@ -13,7 +13,11 @@ type SpeechJob = { text: string; voiceId: VoiceId; emotionVector: number[]; onSt
 //     chunk by chunk as it arrives.
 //  3. The browser's own voice, so the counter is never left in silence.
 const INDEXTTS_DEADLINE_MS = 6000
-const STREAM_LEAD_S = 0.08 // small buffer before the first chunk plays, absorbs network jitter
+// Streaming playback without artefacts: the context runs at the TTS sample rate (no per-chunk resampling, which
+// clicks at every join), and the ~50 ms network chunks are merged into larger, sample-contiguous blocks.
+const TTS_RATE = 24000
+const START_BUFFER_S = 0.25 // audio collected before playback starts (absorbs network jitter)
+const BLOCK_S = 0.2 // later audio is scheduled in blocks of at least this length
 
 export class SpeechOutput {
   private state: SpeechState = { phase: 'idle' }
@@ -40,7 +44,7 @@ export class SpeechOutput {
 
   async enable() {
     if (!this.context) {
-      this.context = new AudioContext({ latencyHint: 'interactive' })
+      this.context = new AudioContext({ latencyHint: 'interactive', sampleRate: TTS_RATE })
       this.analyser = createVoiceAnalyser(this.context)
       this.analyser.connect(this.context.destination)
     }
@@ -125,36 +129,48 @@ export class SpeechOutput {
       signal,
     })
     if (!response.ok || !response.body) return false
-    const rate = Number(response.headers.get('X-Sample-Rate')) || 24000
+    const rate = Number(response.headers.get('X-Sample-Rate')) || TTS_RATE
     const reader = response.body.getReader()
     let carry: Uint8Array | null = null
+    let pending: Int16Array[] = []
+    let pendingLen = 0
     let at = 0
     let started = false
     this.sources = []
+    const flush = () => {
+      if (!pendingLen) return
+      const buffer = context.createBuffer(1, pendingLen, rate)
+      const channel = buffer.getChannelData(0)
+      let o = 0
+      for (const part of pending) { for (let i = 0; i < part.length; i++) channel[o++] = part[i] / 32768 }
+      pending = []
+      pendingLen = 0
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(analyser)
+      if (!started || at < context.currentTime + 0.01) at = context.currentTime + 0.03 // start, or recover from underrun
+      source.start(at)
+      at += buffer.duration // next block starts exactly where this one ends (sample-contiguous)
+      this.sources.push(source)
+      if (!started) {
+        started = true
+        window.setTimeout(() => job.onStarted?.(), 30) // report when sound actually begins
+        this.update({ phase: 'speaking', provider: 'gemini' })
+      }
+    }
     for (;;) {
       const { value, done } = await reader.read()
-      if (done || signal.aborted) break
+      if (signal.aborted) break
+      if (done) { flush(); break }
       let bytes = value
       if (carry) { const merged = new Uint8Array(carry.length + bytes.length); merged.set(carry); merged.set(bytes, carry.length); bytes = merged }
       const even = bytes.length - (bytes.length % 2)
       carry = even < bytes.length ? bytes.slice(even) : null
       if (even === 0) continue
       const pcm = new Int16Array(bytes.slice(0, even).buffer) // copy -> aligned buffer
-      const buffer = context.createBuffer(1, pcm.length, rate)
-      const channel = buffer.getChannelData(0)
-      for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768
-      const source = context.createBufferSource()
-      source.buffer = buffer
-      source.connect(analyser)
-      at = Math.max(at, context.currentTime + (started ? 0.01 : STREAM_LEAD_S))
-      source.start(at)
-      at += buffer.duration
-      this.sources.push(source)
-      if (!started) {
-        started = true
-        window.setTimeout(() => job.onStarted?.(), STREAM_LEAD_S * 1000) // report when sound actually begins
-        this.update({ phase: 'speaking', provider: 'gemini' })
-      }
+      pending.push(pcm)
+      pendingLen += pcm.length
+      if (pendingLen >= rate * (started ? BLOCK_S : START_BUFFER_S)) flush()
     }
     if (started) await this.until(at - context.currentTime, signal)
     return started
