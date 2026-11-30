@@ -1,0 +1,37 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# recordings (contain faces and voices; never commit)
+utterances/
+eval/recordings/
+
+# model weights and caches
+models/
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.task
+*.tflite
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# os / editor
+.DS_Store
+.vscode/
+.idea/
+
+# runtime logs
+eval/results/latency.jsonl
+*.log
