@@ -34,9 +34,13 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 .topbar, .bar { position: relative; z-index: 3; }
 
 /* ---------- top ---------- */
-.topbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 36px 6px 30px;
-  background: linear-gradient(to bottom, rgba(10, 11, 10, 0.78), rgba(10, 11, 10, 0.35) 70%, transparent); }
-.logo { display: block; height: 60px; width: auto; filter: brightness(1.12) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)); user-select: none; pointer-events: none; }
+:root { --header: 68px; }
+/* a solid header band: the logo sits on black (as designed); the camera fills everything below it */
+.topbar {
+  height: var(--header); display: flex; align-items: center; justify-content: space-between; padding: 0 36px 0 30px;
+  background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.logo { display: block; height: 50px; width: auto; filter: brightness(1.1); user-select: none; pointer-events: none; }
 .systems { display: flex; gap: 20px; font-size: 10.5px; color: var(--muted); letter-spacing: 0.02em; }
 .systems span { display: inline-flex; align-items: center; gap: 7px; transition: color 0.4s var(--ease); }
 .systems .is-off { color: var(--amber); }
@@ -45,12 +49,12 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 .dot-warn { background: var(--amber); }
 
 /* ---------- the counter ---------- */
-.counter { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 31vw); padding: 4px 36px 0; }
+.counter { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 31vw); padding: 18px 36px 0; }
 .side { grid-column: 2; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
 
 /* the employee's side: a tall portrait frame */
 .camera {
-  position: fixed; inset: 0; z-index: 0; margin: 0;
+  position: fixed; inset: var(--header) 0 0 0; z-index: 0; margin: 0;
   overflow: hidden; background: #0d0f0e;
   transition: box-shadow 0.6s var(--ease);
 }
@@ -60,13 +64,13 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 .camera::after { /* vignette so the overlays read on any background */
   content: ''; position: absolute; inset: 0; pointer-events: none;
   background:
-    linear-gradient(to bottom, rgba(10, 11, 10, 0.7), transparent 20%, transparent 58%, rgba(10, 11, 10, 0.9)),
+    linear-gradient(to bottom, transparent 58%, rgba(10, 11, 10, 0.9)),
     linear-gradient(to right, transparent 45%, rgba(10, 11, 10, 0.55));
 }
 .camera-off { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-family: var(--display); font-size: 30px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
 .tracking polygon { fill: none; stroke: var(--cream); stroke-width: 1; stroke-opacity: 0.22; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .tracking .lips { stroke: var(--green); stroke-opacity: 0.6; }
-.camera-top { position: absolute; top: 96px; left: 40px; z-index: 1; font-size: 10.5px; color: rgba(236, 232, 222, 0.85); }
+.camera-top { position: absolute; top: 18px; left: 36px; z-index: 1; font-size: 10.5px; color: rgba(236, 232, 222, 0.85); }
 .camera-top span { display: inline-flex; align-items: center; gap: 8px; }
 
 .lipview { position: absolute; left: 36px; bottom: 132px; z-index: 1; display: grid; gap: 6px; transition: opacity 0.5s var(--ease); }
