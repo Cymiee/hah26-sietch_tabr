@@ -115,6 +115,45 @@ async def video() -> StreamingResponse:
                              headers={"Cache-Control": "no-store"})
 
 
+def mouth_jpeg(frame, keypoints) -> bytes | None:
+    """Grayscale mouth crop, about what the lip reader sees (it uses an aligned 88x88 crop)."""
+    import cv2
+    import numpy as np
+
+    kp = np.asarray(keypoints, dtype=np.float32)
+    size = float(np.linalg.norm(kp[0] - kp[1])) * 1.15  # scale with the inter-ocular distance
+    if size < 8:
+        return None
+    cx, cy = kp[3]
+    h, w = frame.shape[:2]
+    x0, y0 = int(max(0, cx - size / 2)), int(max(0, cy - size / 2))
+    x1, y1 = int(min(w, cx + size / 2)), int(min(h, cy + size / 2))
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    crop = cv2.cvtColor(frame[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+    crop = cv2.resize(crop, (96, 96), interpolation=cv2.INTER_AREA)
+    ok, encoded = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return encoded.tobytes() if ok else None
+
+
+@app.get("/mouth")
+async def mouth() -> StreamingResponse:
+    """MJPEG stream of the mouth region (the frontend's "lip view" inset)."""
+    async def frames():
+        last = 0.0
+        while True:
+            cam = engine.camera.buffer.latest() if engine else None
+            face = engine.faces.buffer.latest() if engine else None
+            if cam and face and cam[0] > last and face[1].found and face[1].keypoints is not None:  # type: ignore[union-attr]
+                last = cam[0]
+                jpg = await asyncio.to_thread(mouth_jpeg, cam[1], face[1].keypoints)  # type: ignore[union-attr]
+                if jpg:
+                    yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n"
+            await asyncio.sleep(1 / 15)
+    return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame",
+                             headers={"Cache-Control": "no-store"})
+
+
 @app.get("/health")
 async def health() -> dict:
     return engine.status() if engine else {"ready": False}

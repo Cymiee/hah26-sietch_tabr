@@ -10,11 +10,11 @@ export type VoiceId = (typeof voices)[number]['id']
 
 // Speaking tones. "Auto" picks one of these from the employee's face (backend/expression.py).
 export const tones = [
-  { id: 'neutral', label: 'Neutral', vector: [0, 0, 0, 0, 0, 0, 0, 0.25] },
-  { id: 'warm', label: 'Warm', vector: [0.5, 0, 0, 0, 0, 0, 0, 0.25] },
-  { id: 'apologetic', label: 'Apologetic', vector: [0, 0, 0.35, 0, 0, 0.2, 0, 0.2] },
-  { id: 'firm', label: 'Firm', vector: [0, 0.3, 0, 0, 0, 0, 0, 0.3] },
-  { id: 'urgent', label: 'Urgent', vector: [0, 0, 0, 0.2, 0, 0, 0.35, 0] },
+  { id: 'neutral', label: 'Neutral', adverb: 'plainly', vector: [0, 0, 0, 0, 0, 0, 0, 0.25] },
+  { id: 'warm', label: 'Warm', adverb: 'warmly', vector: [0.5, 0, 0, 0, 0, 0, 0, 0.25] },
+  { id: 'apologetic', label: 'Apologetic', adverb: 'apologetically', vector: [0, 0, 0.35, 0, 0, 0.2, 0, 0.2] },
+  { id: 'firm', label: 'Firm', adverb: 'firmly', vector: [0, 0.3, 0, 0, 0, 0, 0, 0.3] },
+  { id: 'urgent', label: 'Urgent', adverb: 'urgently', vector: [0, 0, 0, 0.2, 0, 0, 0.35, 0] },
 ] as const
 
 export type ToneId = (typeof tones)[number]['id']
@@ -28,4 +28,5 @@ export function toneVector(tone: ToneId, intensity = 1): number[] {
 }
 
 export const toneLabel = (tone: ToneId) => tones.find((t) => t.id === tone)?.label ?? 'Neutral'
+export const toneAdverb = (tone: ToneId) => tones.find((t) => t.id === tone)?.adverb ?? 'plainly'
 export const textLimit = 480
