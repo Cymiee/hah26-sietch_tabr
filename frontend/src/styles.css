@@ -34,13 +34,30 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 .topbar, .bar { position: relative; z-index: 3; }
 
 /* ---------- top ---------- */
-:root { --header: 68px; }
-/* a solid header band: the logo sits on black (as designed); the camera fills everything below it */
+:root { --header: 64px; }
+/* header band: a station sign on the left, an instrument readout and a departure-board clock on the right */
 .topbar {
-  height: var(--header); display: flex; align-items: center; justify-content: space-between; padding: 0 36px 0 30px;
-  background: var(--bg); border-bottom: 1px solid var(--line);
+  position: relative; height: var(--header); display: flex; align-items: center; justify-content: space-between;
+  padding: 0 32px 0 28px; background: var(--bg); border-bottom: 1px solid var(--line);
 }
-.logo { display: block; height: 50px; width: auto; filter: brightness(1.1); user-select: none; pointer-events: none; }
+.station, .panel-right { display: flex; align-items: center; gap: 18px; height: 100%; }
+.logo { display: block; height: 34px; width: auto; filter: brightness(1.1); user-select: none; pointer-events: none; }
+.rule { width: 1px; height: 26px; background: var(--line-strong); }
+.post { display: grid; line-height: 1; gap: 4px; }
+.post-name { font-family: var(--display); font-weight: 600; font-size: 20px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
+.post-sub { font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
+.clock { font-family: var(--display); font-weight: 500; font-size: 26px; letter-spacing: 0.04em; color: var(--text); font-variant-numeric: tabular-nums; }
+.clock small { margin-left: 4px; font-family: var(--mono); font-size: 10px; color: var(--muted); vertical-align: 3px; }
+/* signal line: still when idle; a green pulse runs along it while listening or working */
+.signal { position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; overflow: hidden; pointer-events: none; }
+.signal::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: -30%; width: 30%; opacity: 0;
+  background: linear-gradient(to right, transparent, var(--green), transparent);
+}
+.topbar.is-listening .signal::after { opacity: 1; animation: signal 1.4s linear infinite; }
+.topbar.is-working .signal::after { opacity: 0.8; animation: signal 0.9s var(--ease) infinite; }
+.topbar.is-listening .post-sub { color: var(--green); }
+@keyframes signal { from { left: -30%; } to { left: 100%; } }
 .systems { display: flex; gap: 20px; font-size: 10.5px; color: var(--muted); letter-spacing: 0.02em; }
 .systems span { display: inline-flex; align-items: center; gap: 7px; transition: color 0.4s var(--ease); }
 .systems .is-off { color: var(--amber); }

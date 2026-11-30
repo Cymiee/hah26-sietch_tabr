@@ -37,6 +37,8 @@ export function App() {
   const [stutter, setStutter] = useState(false)
   const [sensitivity, setSensitivity] = useState(4)
   const [health, setHealth] = useState<Health | null>(null)
+  const [clock, setClock] = useState(() => new Date())
+  useEffect(() => { const id = window.setInterval(() => setClock(new Date()), 1000); return () => window.clearInterval(id) }, [])
   // Between release and the result: what was heard so far, and when processing started (0 = not processing).
   const [pending, setPending] = useState<{ text: string; since: number } | null>(null)
   const [, setTick] = useState(0)
@@ -212,13 +214,28 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <img className="logo" src="/equivox-logo.png" alt="Equivox" />
-        <div className="systems" aria-label="System status">
-          {connected
-            ? systems.map((s) => <span key={s.label} className={s.ok ? '' : 'is-off'}><i className={`dot ${s.ok ? 'dot-on' : 'dot-warn'}`} />{s.label}</span>)
-            : <span className="is-off"><i className="dot dot-warn" />backend offline</span>}
+      <header className={`topbar ${ptt ? 'is-listening' : pending ? 'is-working' : ''}`}>
+        <div className="station">
+          <img className="logo" src="/equivox-logo.png" alt="Equivox" />
+          <span className="rule" aria-hidden="true" />
+          <span className="post">
+            <span className="post-name">Counter 03</span>
+            <span className="post-sub">employee side</span>
+          </span>
         </div>
+        <div className="panel-right">
+          <div className="systems" aria-label="System status">
+            {connected
+              ? systems.map((s) => <span key={s.label} className={s.ok ? '' : 'is-off'}><i className={`dot ${s.ok ? 'dot-on' : 'dot-warn'}`} />{s.label}</span>)
+              : <span className="is-off"><i className="dot dot-warn" />backend offline</span>}
+          </div>
+          <span className="rule" aria-hidden="true" />
+          <time className="clock" dateTime={clock.toISOString()}>
+            {clock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}
+            <small>{String(clock.getSeconds()).padStart(2, '0')}</small>
+          </time>
+        </div>
+        <span className="signal" aria-hidden="true" />
       </header>
 
       <main className="counter">
