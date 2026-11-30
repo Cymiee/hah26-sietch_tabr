@@ -6,26 +6,27 @@ Endpoints
   WS  /ws       the frontend contract (see README "Websocket contract")
   GET /debug    single-page debug harness (hold Space to talk; browser TTS)
   GET /health   device / model / API status as JSON
-  /tts/...      teammate's TTS router, mounted automatically if backend/tts.py exists
+  /tts/...      teammates' TTS router, mounted automatically if backend/tts.py exists
+  /app          built frontend (frontend/dist), if present
+
+For frontend development without camera, models or API keys: python -m backend.mock_server
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib.util
 import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from backend import webapp
 from backend.config import SETTINGS
 from backend.engine import Engine
 
 log = logging.getLogger("voicebridge")
-STATIC = Path(__file__).parent / "static"
 
 clients: set[WebSocket] = set()
 engine: Engine | None = None
@@ -84,16 +85,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="VoiceBridge backend", lifespan=lifespan)
-
-# Teammate's TTS router (backend/tts.py exposing `router`), if present.
-if importlib.util.find_spec("backend.tts") is not None:
-    try:
-        from backend import tts  # type: ignore[attr-defined]
-
-        app.include_router(tts.router)
-        log.info("TTS router mounted")
-    except Exception as exc:  # a broken optional module must not take the backend down
-        log.error("backend/tts.py present but failed to load: %s", exc)
+webapp.configure(app)  # CORS for local dev origins, backend/tts.py router, frontend/dist at /app
 
 
 @app.get("/", include_in_schema=False)
@@ -103,7 +95,7 @@ async def root() -> RedirectResponse:
 
 @app.get("/debug", response_class=HTMLResponse)
 async def debug_page() -> str:
-    return (STATIC / "debug.html").read_text()
+    return webapp.debug_page()
 
 
 @app.get("/health")

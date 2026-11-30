@@ -35,3 +35,7 @@ env/
 # runtime logs
 eval/results/latency.jsonl
 *.log
+
+# frontend build artefacts
+node_modules/
+frontend/dist/

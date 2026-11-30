@@ -116,10 +116,16 @@ Other entry points:
 | Command | Purpose |
 |---|---|
 | `python -m backend.cli` | terminal mode: Enter to start/stop, prints the full result and timings |
+| `python -m backend.mock_server` | mock backend for frontend development (same contract, scripted data) |
 | `python -m backend.cli --script eval/test_sentences.txt --condition voiced_quiet --speaker A` | record the evaluation set |
 | `python -m eval.replay` | evaluation table from recorded clips |
 | `python scripts/bench_vsr.py --video utterances/0001/video.mp4` | lip-reading latency per stage |
 | `python scripts/bench_llm.py --candidates groq:<model> anthropic:<model>` | fusion-LLM latency shoot-out |
+
+### Frontend integration
+
+Frontend and TTS developers: see **[docs/FRONTEND.md](docs/FRONTEND.md)**. `python -m backend.mock_server` serves the same
+websocket contract with scripted demo data, so the UI can be built on any laptop without a camera, models or API keys.
 
 ### Websocket contract (`ws://localhost:8000/ws`)
 
