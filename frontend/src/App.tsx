@@ -269,20 +269,20 @@ export function App() {
             ) : pending ? (
               <div className="slate" key="pending" aria-busy="true">
                 <span className="kicker">{stage}<span className="ellipsis" /></span>
-                <p className="caption caption-pending">{pending.text || 'Understanding what you said'}</p>
+                <p className={`caption caption-pending ${pending.text.length > 70 ? 'is-long' : ''}`}>{pending.text || 'Understanding what you said'}</p>
                 <div className="sweep" />
               </div>
             ) : ptt || partial ? (
               <div className="slate" key="listening">
                 <span className="kicker">Listening</span>
-                <p className="caption caption-live">{partial || <span className="caret" />}</p>
+                <p className={`caption caption-live ${partial.length > 140 ? 'is-very-long' : partial.length > 70 ? 'is-long' : ''}`}>{partial || <span className="caret" />}</p>
               </div>
             ) : sentence ? (
               <div className="slate" key={sentence.id}>
                 <span className="kicker">
                   {sentence.mode === 'silent' ? 'Read from your lips' : sentence.mode === 'noisy' ? 'Heard through the noise' : 'You said'}
                 </span>
-                <p className="caption">
+                <p className={`caption ${sentence.text.length > 140 ? 'is-very-long' : sentence.text.length > 70 ? 'is-long' : ''}`}>
                   <SplitFlap words={words} runKey={sentence.id} />
                   {sentence.deleted.length > 0 && <del title="Removed as tic words">{sentence.deleted.join(' ')}</del>}
                 </p>

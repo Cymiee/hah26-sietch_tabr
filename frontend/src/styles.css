@@ -63,7 +63,7 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 
 /* ---------- the counter ---------- */
 .counter { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 31vw); padding: 18px 36px 0; }
-.side { grid-column: 2; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+.side { grid-column: 2; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding-bottom: 2px; }
 
 /* the employee's side: a tall portrait frame */
 .camera {
@@ -97,8 +97,8 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 
 /* the customer's side: a caption board behind glass */
 .glass {
-  position: relative; min-height: 0; overflow: hidden;
-  display: grid; gap: 18px;
+  position: relative; min-height: 0; overflow: hidden; flex: 0 1 auto;
+  display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 18px;
   padding: 24px 28px 26px; border-radius: 6px;
   background: linear-gradient(165deg, rgba(20, 23, 21, 0.62), rgba(10, 11, 10, 0.72));
   backdrop-filter: blur(26px) saturate(1.2); -webkit-backdrop-filter: blur(26px) saturate(1.2);
@@ -115,7 +115,13 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 .sheet-row { grid-template-columns: 120px 1fr; }
 .asked p.is-new { animation: rise 0.7s var(--ease); }
 
-.board { border-top: 1px solid var(--line); min-height: 150px; }
+.board { border-top: 1px solid var(--line); min-height: 150px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.board::-webkit-scrollbar { width: 4px; }
+.board::-webkit-scrollbar-thumb { background: var(--line-strong); }
+/* long sentences step down in size before they need to scroll */
+.caption.is-long { font-size: clamp(26px, 2.2vw, 36px); line-height: 1.04; }
+.caption.is-very-long { font-size: clamp(21px, 1.7vw, 28px); line-height: 1.1; }
 .slate { padding-top: 18px; animation: rise 0.6s var(--ease); }
 .caption { margin: 0; font-family: var(--display); font-weight: 560; font-size: clamp(32px, 2.9vw, 48px); line-height: 0.98; letter-spacing: 0.004em; color: var(--text); }
 .caption-idle { color: var(--faint); }
