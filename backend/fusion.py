@@ -250,7 +250,8 @@ class LLMClient:
             if resp.status_code in (429, 503) and i + 1 < len(models):
                 log.info("LLM %s returned %d, trying %s", model, resp.status_code, models[i + 1])
                 continue
-            raise LLMError(f"{self.provider}/{model} HTTP {resp.status_code}: {resp.text[:200]}")
+            detail = resp.text.replace(self.api_key, "[redacted]")[:200]
+            raise LLMError(f"{self.provider}/{model} HTTP {resp.status_code}: {detail}")
         raise LLMError("no model available")
 
     async def _anthropic_call(self, system: str, user: str, max_tokens: int) -> str:

@@ -6,7 +6,7 @@
       "mode": "tic_only"
     }
   ],
-  "stutter_filter": false,
+  "stutter_filter": true,
   "tic_sensitivity": 4.0,
   "voice": "",
   "tone": "professional",

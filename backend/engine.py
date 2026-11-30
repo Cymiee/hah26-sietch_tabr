@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from backend import calibration
-from backend.asr import CustomerContext, StreamingSession, Turn, customer_params, employee_params
+from backend.asr import CustomerContext, OpenRouterTranscriber, StreamingSession, Turn, customer_params, employee_params
 from backend.capture import Camera, FaceWorker, MicStream, Recorder, save_utterance
 from backend.config import SETTINGS
 from backend.fusion import LLMClient, keyterms
@@ -61,7 +61,9 @@ class Engine:
         self.recorder = Recorder(self.camera, self.faces, self.employee_mic)
 
         kt = keyterms()
+        self.openrouter_asr = OpenRouterTranscriber() if SETTINGS.openrouter_api_key else None
         self.asr_employee = StreamingSession("employee", employee_params(kt))
+        self.asr_employee.on_update = self._on_employee_turn
         self.asr_customer = StreamingSession("customer", customer_params(kt), on_turn=self._on_customer_turn)
         self.customer = CustomerContext()
         self.llm = LLMClient()
@@ -83,7 +85,8 @@ class Engine:
         self.employee_mic.start()
         if self.customer_mic is not None:
             self.customer_mic.start()
-        self.asr_employee.start()
+        if self.openrouter_asr is None:
+            self.asr_employee.start()
         if self.customer_mic is not None:
             self.asr_customer.start()
         await self.loop.run_in_executor(self.pool, self._load_vsr)
@@ -107,19 +110,25 @@ class Engine:
         self.employee_mic.stop()
         if self.customer_mic is not None:
             self.customer_mic.stop()
-        await asyncio.gather(self.asr_employee.close(), self.asr_customer.close(), self.llm.aclose(),
+        employee_asr = self.openrouter_asr or self.asr_employee
+        await asyncio.gather(employee_asr.close(), self.asr_customer.close(), self.llm.aclose(),
                              return_exceptions=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
 
     def status(self) -> dict:
+        if self.openrouter_asr is None:
+            speech = {"connected": self.asr_employee.connected, "error": self.asr_employee.last_error,
+                      "model": self.asr_employee.server_config.get("model")}
+        else:
+            speech = {"connected": self.openrouter_asr.last_error is None, "error": self.openrouter_asr.last_error,
+                      "model": self.openrouter_asr.model, "provider": "openrouter"}
         return {
             "camera": {"ok": self.camera.ok, "name": self.camera.name, "fps": round(self.camera.fps, 1),
                        "error": self.camera.error},
             "face_ms": round(self.faces.ms_per_frame, 1),
             "employee_mic": self.employee_mic.error or "ok",
             "customer_mic": (self.customer_mic.error or "ok") if self.customer_mic else "disabled",
-            "asr_employee": {"connected": self.asr_employee.connected, "error": self.asr_employee.last_error,
-                             "model": self.asr_employee.server_config.get("model")},
+            "asr_employee": speech,
             "asr_customer": {"connected": self.asr_customer.connected, "error": self.asr_customer.last_error},
             "vsr": {"ready": self.lip_reader is not None, "error": self.vsr_error,
                     "device": str(self.lip_reader.device) if self.lip_reader else None},
@@ -148,7 +157,7 @@ class Engine:
         return t1 >= start and t0 <= end
 
     def _on_employee_block(self, pcm: bytes, t: float) -> None:  # audio thread
-        if self._ptt_open and t > self._last_pushed_t:
+        if self.openrouter_asr is None and self._ptt_open and t > self._last_pushed_t:
             self.asr_employee.push(pcm, t)
             self._last_pushed_t = t
 
@@ -158,6 +167,10 @@ class Engine:
     def _on_customer_turn(self, turn: Turn) -> None:
         if self.customer.accept(turn):
             self.emit({"type": "customer", "text": self.customer.text})
+
+    def _on_employee_turn(self, turn: Turn) -> None:
+        if self._ptt_open:
+            self.emit({"type": "partial", "text": turn.transcript})
 
     # ----------------------------------------------------------------- live state
     def live(self) -> dict:
@@ -179,7 +192,8 @@ class Engine:
         tot = a + lw or 1.0
         return {"type": "live", "weights": {"audio": round(a / tot, 2), "lips": round(lw / tot, 2)}, "face": face_now,
                 "level": round(float(noise), 4), "av_sync": None if sync is None else round(sync, 2),
-                "ptt": self._ptt_open}
+                "ptt": self._ptt_open, "tracking": recent[-1].overlay if face_now else None,
+                "profile": {"stutter_filter": self.profile.stutter_filter, "tic_sensitivity": self.profile.tic_sensitivity}}
 
     # ---------------------------------------------------------------- push-to-talk
     def ptt_down(self) -> int | None:
@@ -188,9 +202,10 @@ class Engine:
         uid = self.recorder.ptt_down()
         t0 = self.recorder.t0
         # pre-roll: the first syllable often starts as the key goes down
-        for t, block in self.employee_mic.buffer.window(t0 - PREROLL_S, t0):
-            self.asr_employee.push(block.tobytes(), t)  # type: ignore[union-attr]
-            self._last_pushed_t = t
+        if self.openrouter_asr is None:
+            for t, block in self.employee_mic.buffer.window(t0 - PREROLL_S, t0):
+                self.asr_employee.push(block.tobytes(), t)  # type: ignore[union-attr]
+                self._last_pushed_t = t
         self._ptt_open = True
         self.faces.mode = "full"
         if self.loop is not None and self.lip_reader is not None:
@@ -210,13 +225,13 @@ class Engine:
         self._ptt_open = False
         self._last_release = time.monotonic()
         t_release = time.perf_counter()
-        # ASR finalisation starts at once; cutting the clip (which waits for face tracking to reach
-        # the release time) runs off the event loop in parallel.
-        asr_task = asyncio.create_task(self._finalize_asr())
+        # Finalize the streaming session while capture finishes. OpenRouter uses the completed clip.
+        asr_task = asyncio.create_task(self._finalize_asr()) if self.openrouter_asr is None else None
         utt = await asyncio.get_running_loop().run_in_executor(None, self.recorder.ptt_up)
         if utt is None:
             self.faces.mode = "idle"
-            asr_task.cancel()
+            if asr_task is not None:
+                asr_task.cancel()
             return None
         self.faces.mode = "paused"  # free CPU/GPU for lip reading (it no longer needs new frames)
         try:
@@ -230,14 +245,20 @@ class Engine:
         turn = await self.asr_employee.force_endpoint()
         return turn, int((time.perf_counter() - t) * 1000)
 
-    async def _process(self, utt: Utterance, t_release: float, asr_task: asyncio.Task, ref: str,
+    async def _process(self, utt: Utterance, t_release: float, asr_task: asyncio.Task | None, ref: str,
                        extra_meta: dict | None, layers: Layers | None) -> dict | None:
         self.customer.block(utt.t0, utt.t1)
         if self.calib is not None:
             ref = ref or self.calib.current_text
 
         async def run_asr() -> tuple[list[Word], int]:
-            turn, ms = await asr_task
+            if self.openrouter_asr is not None:
+                start = time.perf_counter()
+                turn = await self.openrouter_asr.transcribe(utt.audio.astype("<i2", copy=False).tobytes(), utt.sample_rate, utt.t0)
+                ms = int((time.perf_counter() - start) * 1000)
+            else:
+                assert asr_task is not None
+                turn, ms = await asr_task
             words = [w for w in (turn.words if turn else []) if w.start is None or w.start <= utt.t1 + 0.3]
             return words, ms
 

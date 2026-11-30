@@ -75,6 +75,7 @@ class FaceFrame:
     # 4 stable points in pixels (right eye, left eye, nose base, mouth centre),
     # matching the Auto-AVSR mean-face reference used for mouth cropping.
     keypoints: np.ndarray | None = None
+    overlay: dict | None = None
     # Lip aperture normalised by inter-ocular distance (for AV sync / visual VAD).
     mouth_open: float = 0.0
 

@@ -126,6 +126,12 @@ class FaceTracker:
             blendshapes=blend,
             keypoints=keypoints,
             mouth_open=mouth_open_ratio(pts, keypoints),
+            overlay={
+                "head": [[round(float(pts[i][0] / w), 4), round(float(pts[i][1] / h), 4)]
+                         for i in (10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109)],
+                "lips": [[round(float(pts[i][0] / w), 4), round(float(pts[i][1] / h), 4)]
+                         for i in _LIPS[:12]],
+            },
         )
 
     def close(self) -> None:

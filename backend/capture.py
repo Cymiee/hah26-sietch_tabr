@@ -397,10 +397,16 @@ class MicStream:
         return self
 
     def window(self, t0: float, t1: float) -> np.ndarray:
-        blocks = [b for t, b in self.buffer.snapshot() if t + self.block / self.sample_rate > t0 and t < t1]
+        blocks = []
+        for timestamp, block in self.buffer.snapshot():
+            if timestamp + self.block / self.sample_rate <= t0 or timestamp >= t1:
+                continue
+            start = max(0, round((t0 - timestamp) * self.sample_rate))
+            end = round((t1 - timestamp) * self.sample_rate)
+            blocks.append(block[start:end])  # type: ignore[index]
         if not blocks:
             return np.zeros(0, dtype=np.int16)
-        return np.concatenate(blocks).astype(np.int16)  # type: ignore[arg-type]
+        return np.concatenate(blocks).astype(np.int16)
 
     def stop(self) -> None:
         if self._stream is not None:

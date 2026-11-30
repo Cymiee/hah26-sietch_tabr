@@ -23,16 +23,20 @@ Both sessions reconnect automatically with backoff.
 from __future__ import annotations
 
 import asyncio
+import base64
+import io
 import json
 import logging
 import time
 import urllib.parse
+import wave
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+import httpx
 from rapidfuzz import fuzz
 
-from backend.config import SETTINGS
+from backend.config import OPENROUTER_BASE_URL, SETTINGS
 from backend.schema import Word
 
 log = logging.getLogger(__name__)
@@ -56,6 +60,59 @@ class Turn:
     words: list[Word]
     end_of_turn: bool
     received_at: float = field(default_factory=time.monotonic)
+
+
+class OpenRouterTranscriber:
+    """Transcribe one push-to-talk WAV and map word times to the capture clock."""
+
+    def __init__(self) -> None:
+        self.model = SETTINGS.openrouter_asr_model
+        self.last_error: str | None = None
+        self.client = httpx.AsyncClient(
+            headers={"Authorization": f"Bearer {SETTINGS.openrouter_api_key}"},
+            timeout=SETTINGS.openrouter_asr_timeout_s,
+        )
+
+    async def transcribe(self, pcm: bytes, sample_rate: int, t0: float) -> Turn | None:
+        if not pcm:
+            return None
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as wav:
+            wav.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
+            wav.writeframes(pcm)
+        try:
+            payload = {
+                "model": self.model,
+                "input_audio": {"data": base64.b64encode(audio.getvalue()).decode("ascii"), "format": "wav"},
+                "language": "en",
+                "response_format": "verbose_json",
+                "timestamp_granularities": ["word"],
+            }
+            response = await self.client.post(f"{OPENROUTER_BASE_URL}/audio/transcriptions", json=payload)
+            response.raise_for_status()
+            data = response.json()
+            text = data["text"].strip()
+            words = [
+                Word(
+                    text=word["word"],
+                    start=t0 + float(word["start"]),
+                    end=t0 + float(word["end"]),
+                    confidence=float(word.get("confidence", 1.0)),
+                )
+                for word in (data.get("words") or [])
+                if word.get("word")
+            ]
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+            self.last_error = (
+                f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+            )
+            log.warning("OpenRouter speech recognition failed: %s", self.last_error)
+            return None
+        self.last_error = None
+        return Turn(order=0, transcript=text, words=words or [Word(token) for token in text.split()], end_of_turn=True)
+
+    async def close(self) -> None:
+        await self.client.aclose()
 
 
 class StreamingSession:
@@ -141,6 +198,8 @@ class StreamingSession:
                 turn = Turn(order=int(msg.get("turn_order", 0)), transcript=msg.get("transcript", "") or "",
                             words=self._words(msg.get("words") or []), end_of_turn=bool(msg.get("end_of_turn")))
                 self.latest_turn = turn
+                if getattr(self, "on_update", None) is not None:
+                    self.on_update(turn)
                 if turn.end_of_turn:
                     for fut in self._eot_waiters:
                         if not fut.done():

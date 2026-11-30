@@ -42,7 +42,8 @@ def _env_bool(name: str, default: bool) -> bool:
     return raw in {"1", "true", "yes", "on"}
 
 
-_SECRET_FIELDS = {"assemblyai_api_key", "llm_api_key"}
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+_SECRET_FIELDS = {"assemblyai_api_key", "openrouter_api_key", "llm_api_key"}
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,9 @@ class Settings:
 
     # ---- speech recognition --------------------------------------------------
     assemblyai_api_key: str = ""
+    openrouter_api_key: str = ""
+    openrouter_asr_model: str = "assemblyai/universal-3-6-pro"
+    openrouter_asr_timeout_s: float = 6.0
     asr_finalize_timeout_s: float = 0.8
     customer_context_ttl_s: float = 30.0
 
@@ -104,6 +108,10 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> Settings:
+        openrouter_key = _env("OPENROUTER_API_KEY")
+        llm_provider = _env("LLM_PROVIDER") or cls.llm_provider
+        llm_base_url = _env("LLM_BASE_URL") or (OPENROUTER_BASE_URL if openrouter_key else cls.llm_base_url)
+        use_openrouter_fusion = llm_provider == "openai_compat" and llm_base_url.rstrip("/") == OPENROUTER_BASE_URL
         return cls(
             camera_index=-1 if _env("CAMERA_INDEX").lower() in ("", "auto") else _env_int("CAMERA_INDEX", -1),
             camera_name=_env("CAMERA_NAME"),
@@ -116,12 +124,15 @@ class Settings:
             vsr_beam_size=_env_int("VSR_BEAM_SIZE", 5),
             vsr_nbest=_env_int("VSR_NBEST", 5),
             assemblyai_api_key=_env("ASSEMBLYAI_API_KEY"),
-            llm_provider=_env("LLM_PROVIDER", "openai_compat"),
-            llm_base_url=_env("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai"),
-            llm_model=_env("LLM_MODEL", "gemini-3.5-flash-lite"),
-            llm_api_key=_env("LLM_API_KEY"),
+            openrouter_api_key=openrouter_key,
+            openrouter_asr_model=_env("OPENROUTER_ASR_MODEL") or cls.openrouter_asr_model,
+            openrouter_asr_timeout_s=_env_float("OPENROUTER_ASR_TIMEOUT_S", cls.openrouter_asr_timeout_s),
+            llm_provider=llm_provider,
+            llm_base_url=llm_base_url,
+            llm_model=_env("LLM_MODEL") or (f"google/{cls.llm_model}" if use_openrouter_fusion else cls.llm_model),
+            llm_api_key=_env("LLM_API_KEY") or (openrouter_key if use_openrouter_fusion else ""),
             llm_fallback_models=tuple(m.strip() for m in _env("LLM_FALLBACK_MODELS").split(",") if m.strip()),
-            llm_timeout_s=_env_float("LLM_TIMEOUT_S", 2.0),
+            llm_timeout_s=_env_float("LLM_TIMEOUT_S", 3.5 if use_openrouter_fusion else cls.llm_timeout_s),
             auto_speak_threshold=_env_float("AUTO_SPEAK_THRESHOLD", 0.7),
             snap_enabled=_env_bool("SNAP_ENABLED", True),
             snap_threshold=_env_float("SNAP_THRESHOLD", 88.0),

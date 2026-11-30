@@ -20,7 +20,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
 
 from backend import webapp
 from backend.config import SETTINGS
@@ -96,6 +96,23 @@ async def root() -> RedirectResponse:
 @app.get("/debug", response_class=HTMLResponse)
 async def debug_page() -> str:
     return webapp.debug_page()
+
+
+@app.get("/video")
+async def video() -> StreamingResponse:
+    async def frames():
+        import cv2
+        last_timestamp = 0.0
+        while True:
+            latest = engine.camera.buffer.latest() if engine else None
+            if latest and latest[0] > last_timestamp:
+                last_timestamp, frame = latest
+                ok, encoded = await asyncio.to_thread(cv2.imencode, ".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
+                if ok:
+                    yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + encoded.tobytes() + b"\r\n"
+            await asyncio.sleep(1 / 20)
+    return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame",
+                             headers={"Cache-Control": "no-store"})
 
 
 @app.get("/health")
