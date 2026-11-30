@@ -81,6 +81,10 @@ class Settings:
     openrouter_api_key: str = ""
     openrouter_asr_model: str = "assemblyai/universal-3-6-pro"
     openrouter_asr_timeout_s: float = 6.0
+    # Employee speech recognition: "auto" | "streaming" | "openrouter". auto = AssemblyAI streaming when its key
+    # is set (the turn is finalised ~0.25 s after release), else OpenRouter, which uploads and transcribes the
+    # whole clip only after release (on the critical path).
+    asr_mode: str = "auto"
     asr_finalize_timeout_s: float = 0.8
     customer_context_ttl_s: float = 30.0
 
@@ -127,6 +131,7 @@ class Settings:
             openrouter_api_key=openrouter_key,
             openrouter_asr_model=_env("OPENROUTER_ASR_MODEL") or cls.openrouter_asr_model,
             openrouter_asr_timeout_s=_env_float("OPENROUTER_ASR_TIMEOUT_S", cls.openrouter_asr_timeout_s),
+            asr_mode=(_env("ASR_MODE") or "auto").lower(),
             llm_provider=llm_provider,
             llm_base_url=llm_base_url,
             llm_model=_env("LLM_MODEL") or (f"google/{cls.llm_model}" if use_openrouter_fusion else cls.llm_model),
@@ -161,6 +166,15 @@ class Settings:
     @property
     def face_model_path(self) -> Path:
         return self.models_dir / "mediapipe" / "face_landmarker.task"
+
+    @property
+    def employee_asr(self) -> str:
+        """Which employee speech-recognition path the engine uses: "streaming" or "openrouter"."""
+        if self.asr_mode == "openrouter" and self.openrouter_api_key:
+            return "openrouter"
+        if self.asr_mode == "streaming" or self.assemblyai_api_key or not self.openrouter_api_key:
+            return "streaming"
+        return "openrouter"
 
     def redacted(self) -> dict:
         """Settings as a JSON-safe dict with secrets masked."""

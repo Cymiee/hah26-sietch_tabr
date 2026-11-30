@@ -61,7 +61,10 @@ class Engine:
         self.recorder = Recorder(self.camera, self.faces, self.employee_mic)
 
         kt = keyterms()
-        self.openrouter_asr = OpenRouterTranscriber() if SETTINGS.openrouter_api_key else None
+        # Streaming AssemblyAI is preferred (finalised ~0.25 s after release); OpenRouter batch transcription is
+        # the fallback when it is the only key (see Settings.employee_asr).
+        self.openrouter_asr = OpenRouterTranscriber() if SETTINGS.employee_asr == "openrouter" else None
+        log.info("employee speech recognition: %s", SETTINGS.employee_asr)
         self.asr_employee = StreamingSession("employee", employee_params(kt))
         self.asr_employee.on_update = self._on_employee_turn
         self.asr_customer = StreamingSession("customer", customer_params(kt), on_turn=self._on_customer_turn)
@@ -254,7 +257,8 @@ class Engine:
         async def run_asr() -> tuple[list[Word], int]:
             if self.openrouter_asr is not None:
                 start = time.perf_counter()
-                turn = await self.openrouter_asr.transcribe(utt.audio.astype("<i2", copy=False).tobytes(), utt.sample_rate, utt.t0)
+                pcm = utt.audio.astype("<i2", copy=False).tobytes()
+                turn = await self.openrouter_asr.transcribe(pcm, utt.sample_rate, utt.t0)
                 ms = int((time.perf_counter() - start) * 1000)
             else:
                 assert asr_task is not None
