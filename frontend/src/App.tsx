@@ -171,7 +171,7 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <img className="logo" src="/equivox.jpg" alt="Equivox" />
+        <img className="logo" src="/equivox-logo.png" alt="Equivox" />
         <div className="systems" aria-label="System status">
           {connected
             ? systems.map((s) => <span key={s.label} className={s.ok ? '' : 'is-off'}><i className={`dot ${s.ok ? 'dot-on' : 'dot-warn'}`} />{s.label}</span>)
