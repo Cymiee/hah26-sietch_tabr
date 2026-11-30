@@ -106,7 +106,8 @@ async def keep_warm() -> None:
     if _client is None:
         _client = httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0), limits=httpx.Limits(keepalive_expiry=120))
     try:
-        await _client.get(f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}", headers={"x-goog-api-key": _api_key()})
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}"
+        await _client.get(url, headers={"x-goog-api-key": _api_key()})
     except httpx.HTTPError as exc:
         log.debug("TTS keep-warm failed: %s", exc)
 
