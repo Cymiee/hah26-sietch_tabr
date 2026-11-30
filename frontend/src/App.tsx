@@ -217,11 +217,6 @@ export function App() {
       <header className={`topbar ${ptt ? 'is-listening' : pending ? 'is-working' : ''}`}>
         <div className="station">
           <img className="logo" src="/equivox-logo.png" alt="Equivox" />
-          <span className="rule" aria-hidden="true" />
-          <span className="post">
-            <span className="post-name">Counter 03</span>
-            <span className="post-sub">employee side</span>
-          </span>
         </div>
         <div className="panel-right">
           <div className="systems" aria-label="System status">

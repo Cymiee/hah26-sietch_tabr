@@ -43,9 +43,6 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 .station, .panel-right { display: flex; align-items: center; gap: 18px; height: 100%; }
 .logo { display: block; height: 34px; width: auto; filter: brightness(1.1); user-select: none; pointer-events: none; }
 .rule { width: 1px; height: 26px; background: var(--line-strong); }
-.post { display: grid; line-height: 1; gap: 4px; }
-.post-name { font-family: var(--display); font-weight: 600; font-size: 20px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
-.post-sub { font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
 .clock { font-family: var(--display); font-weight: 500; font-size: 26px; letter-spacing: 0.04em; color: var(--text); font-variant-numeric: tabular-nums; }
 .clock small { margin-left: 4px; font-family: var(--mono); font-size: 10px; color: var(--muted); vertical-align: 3px; }
 /* signal line: still when idle; a green pulse runs along it while listening or working */
@@ -56,7 +53,6 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 }
 .topbar.is-listening .signal::after { opacity: 1; animation: signal 1.4s linear infinite; }
 .topbar.is-working .signal::after { opacity: 0.8; animation: signal 0.9s var(--ease) infinite; }
-.topbar.is-listening .post-sub { color: var(--green); }
 @keyframes signal { from { left: -30%; } to { left: 100%; } }
 .systems { display: flex; gap: 20px; font-size: 10.5px; color: var(--muted); letter-spacing: 0.02em; }
 .systems span { display: inline-flex; align-items: center; gap: 7px; transition: color 0.4s var(--ease); }
