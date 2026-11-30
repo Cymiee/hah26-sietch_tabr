@@ -1,0 +1,406 @@
+"""Camera + microphone capture, push-to-talk utterance cutting and saving.
+
+Threads:
+  * ``Camera``      - reads frames into a timestamped ring buffer.
+  * ``FaceWorker``  - runs the Face Landmarker on the newest frame (never
+                      queues up, so it cannot fall behind real time).
+  * ``MicStream``   - sounddevice callback, 50 ms int16 blocks at 16 kHz,
+                      optionally forwarded to a streaming ASR session.
+
+Every sample and frame is stamped with ``time.monotonic()`` so audio, video,
+face tracks and tic intervals share one clock.
+
+CLI: ``python -m backend.capture --list-devices``
+"""
+
+from __future__ import annotations
+
+import argparse
+import bisect
+import json
+import logging
+import threading
+import time
+import wave
+from collections import deque
+from pathlib import Path
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from backend.config import SETTINGS
+from backend.schema import FaceFrame, Utterance
+
+log = logging.getLogger(__name__)
+
+
+# --------------------------------------------------------------------------- utils
+class TimedBuffer:
+    """Thread-safe ring buffer of (t, item), ordered by t."""
+
+    def __init__(self, maxlen: int) -> None:
+        self._items: deque[tuple[float, object]] = deque(maxlen=maxlen)
+        self._lock = threading.Lock()
+
+    def append(self, t: float, item: object) -> None:
+        with self._lock:
+            self._items.append((t, item))
+
+    def window(self, t0: float, t1: float) -> list[tuple[float, object]]:
+        with self._lock:
+            return [(t, x) for t, x in self._items if t0 <= t <= t1]
+
+    def latest(self) -> tuple[float, object] | None:
+        with self._lock:
+            return self._items[-1] if self._items else None
+
+    def snapshot(self) -> list[tuple[float, object]]:
+        with self._lock:
+            return list(self._items)
+
+
+def resolve_input_device(spec: str) -> int | None:
+    """'' -> default input, '3' -> index 3, 'iPhone' -> first input whose name contains it."""
+    import sounddevice as sd
+
+    spec = (spec or "").strip()
+    if not spec:
+        return None
+    if spec.isdigit():
+        return int(spec)
+    for idx, dev in enumerate(sd.query_devices()):
+        if dev["max_input_channels"] > 0 and spec.lower() in dev["name"].lower():
+            return idx
+    raise ValueError(f"No input device matching {spec!r}. Run: python -m backend.capture --list-devices")
+
+
+def resample_nearest(times: list[float], t0: float, t1: float, fps: float) -> list[int]:
+    """Indices into ``times`` nearest to a uniform ``fps`` grid over [t0, t1]."""
+    if not times:
+        return []
+    n = max(1, int(round((t1 - t0) * fps)))
+    out = []
+    for k in range(n):
+        target = t0 + k / fps
+        i = bisect.bisect_left(times, target)
+        if i == len(times):
+            i -= 1
+        elif i > 0 and abs(times[i - 1] - target) <= abs(times[i] - target):
+            i -= 1
+        out.append(i)
+    return out
+
+
+# -------------------------------------------------------------------------- camera
+class Camera(threading.Thread):
+    def __init__(self, index: int = SETTINGS.camera_index, width: int = SETTINGS.camera_width,
+                 height: int = SETTINGS.camera_height, seconds: float = 12.0) -> None:
+        super().__init__(daemon=True, name="camera")
+        self.index, self.width, self.height = index, width, height
+        self.buffer = TimedBuffer(maxlen=int(seconds * 60))
+        self.fps = 0.0
+        self.ok = False
+        self.error: str | None = None
+        self._stop = threading.Event()
+        self._new_frame = threading.Condition()
+
+    def run(self) -> None:
+        cap = cv2.VideoCapture(self.index)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        if not cap.isOpened():
+            self.error = f"cannot open camera {self.index} (check macOS camera permission)"
+            log.error(self.error)
+            return
+        self.ok = True
+        stamps: deque[float] = deque(maxlen=30)
+        while not self._stop.is_set():
+            ok, frame = cap.read()
+            t = time.monotonic()
+            if not ok:
+                time.sleep(0.01)
+                continue
+            self.buffer.append(t, frame)
+            stamps.append(t)
+            if len(stamps) > 1:
+                self.fps = (len(stamps) - 1) / (stamps[-1] - stamps[0])
+            with self._new_frame:
+                self._new_frame.notify_all()
+        cap.release()
+
+    def wait_frame(self, timeout: float = 0.2) -> bool:
+        with self._new_frame:
+            return self._new_frame.wait(timeout)
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+class FaceWorker(threading.Thread):
+    """Tracks the face on the newest camera frame; results go to ``self.buffer``."""
+
+    def __init__(self, camera: Camera, on_face: Callable[[FaceFrame], None] | None = None) -> None:
+        super().__init__(daemon=True, name="face")
+        self.camera = camera
+        self.on_face = on_face
+        self.buffer = TimedBuffer(maxlen=60 * 12)
+        self.last_t = 0.0
+        self.ms_per_frame = 0.0
+        self._stop = threading.Event()
+
+    def run(self) -> None:
+        from backend.face import FaceTracker
+
+        tracker = FaceTracker()
+        try:
+            while not self._stop.is_set():
+                if not self.camera.wait_frame(0.5):
+                    continue
+                latest = self.camera.buffer.latest()
+                if latest is None or latest[0] <= self.last_t:
+                    continue
+                t, frame = latest
+                start = time.perf_counter()
+                face = tracker.process(frame, t)  # type: ignore[arg-type]
+                self.ms_per_frame = 0.9 * self.ms_per_frame + 0.1 * (time.perf_counter() - start) * 1000
+                self.buffer.append(t, face)
+                self.last_t = t
+                if self.on_face:
+                    self.on_face(face)
+        finally:
+            tracker.close()
+
+    def wait_until(self, t: float, timeout: float = 0.15) -> None:
+        deadline = time.monotonic() + timeout
+        while self.last_t < t and time.monotonic() < deadline:
+            time.sleep(0.005)
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+# ---------------------------------------------------------------------------- mics
+class MicStream:
+    """One input device -> timestamped int16 blocks (+ optional live forwarding)."""
+
+    def __init__(self, device_spec: str, name: str, on_block: Callable[[bytes, float], None] | None = None,
+                 sample_rate: int = SETTINGS.sample_rate, block_ms: int = SETTINGS.audio_block_ms,
+                 seconds: float = 30.0) -> None:
+        self.name = name
+        self.device_spec = device_spec
+        self.sample_rate = sample_rate
+        self.block = int(sample_rate * block_ms / 1000)
+        self.on_block = on_block
+        self.buffer = TimedBuffer(maxlen=int(seconds * 1000 / block_ms))
+        self.level = 0.0  # smoothed RMS (0-1), for the live meter
+        self.error: str | None = None
+        self._stream = None
+
+    def _callback(self, indata, frames, time_info, status) -> None:  # sounddevice thread
+        t_end = time.monotonic()
+        block = indata[:, 0].copy()
+        t_start = t_end - frames / self.sample_rate
+        self.buffer.append(t_start, block)
+        rms = float(np.sqrt(np.mean((block.astype(np.float32) / 32768.0) ** 2)))
+        self.level = 0.8 * self.level + 0.2 * rms
+        if self.on_block is not None:
+            try:
+                self.on_block(block.tobytes(), t_start)
+            except Exception:  # never let a consumer kill the audio thread
+                log.exception("%s mic consumer failed", self.name)
+
+    def start(self) -> "MicStream":
+        import sounddevice as sd
+
+        try:
+            self._stream = sd.InputStream(
+                device=resolve_input_device(self.device_spec),
+                channels=1,
+                samplerate=self.sample_rate,
+                dtype="int16",
+                blocksize=self.block,
+                callback=self._callback,
+            )
+            self._stream.start()
+        except Exception as exc:
+            self.error = f"{self.name} mic unavailable: {exc}"
+            log.error(self.error)
+        return self
+
+    def window(self, t0: float, t1: float) -> np.ndarray:
+        blocks = [b for t, b in self.buffer.snapshot() if t + self.block / self.sample_rate > t0 and t < t1]
+        if not blocks:
+            return np.zeros(0, dtype=np.int16)
+        return np.concatenate(blocks).astype(np.int16)  # type: ignore[arg-type]
+
+    def stop(self) -> None:
+        if self._stream is not None:
+            self._stream.stop()
+            self._stream.close()
+
+
+# ------------------------------------------------------------------------ recorder
+def next_utterance_id(root: Path = SETTINGS.utterances_dir) -> int:
+    root.mkdir(parents=True, exist_ok=True)
+    ids = [int(p.name) for p in root.iterdir() if p.is_dir() and p.name.isdigit()]
+    return max(ids, default=0) + 1
+
+
+class Recorder:
+    """Owns the capture threads and turns push-to-talk windows into Utterances."""
+
+    def __init__(self, camera: Camera, faces: FaceWorker, mic: MicStream) -> None:
+        self.camera, self.faces, self.mic = camera, faces, mic
+        self._next_id = next_utterance_id()
+        self.active_id: int | None = None
+        self.t0 = 0.0
+
+    def ptt_down(self) -> int:
+        self.active_id = self._next_id
+        self._next_id += 1
+        self.t0 = time.monotonic()
+        return self.active_id
+
+    def ptt_up(self) -> Utterance | None:
+        if self.active_id is None:
+            return None
+        t1 = time.monotonic()
+        wall_ms = int(time.time() * 1000)
+        uid, t0 = self.active_id, self.t0
+        self.active_id = None
+        t1 = min(t1, t0 + SETTINGS.max_utterance_s)
+        self.faces.wait_until(t1)
+
+        cam = self.camera.buffer.window(t0 - 0.05, t1 + 0.05)
+        cam_times = [t for t, _ in cam]
+        idx = resample_nearest(cam_times, t0, t1, SETTINGS.video_fps)
+        frames = [cam[i][1] for i in idx]  # type: ignore[misc]
+        times = [cam_times[i] for i in idx]
+
+        face_track = self.faces.buffer.window(t0 - 0.2, t1 + 0.1)
+        face_times = [t for t, _ in face_track]
+        faces: list[FaceFrame] = []
+        for t in times:
+            j = bisect.bisect_left(face_times, t)
+            cands = [k for k in (j - 1, j) if 0 <= k < len(face_times)]
+            best = min(cands, key=lambda k: abs(face_times[k] - t), default=None)
+            if best is not None and abs(face_times[best] - t) <= 0.06:
+                f = face_track[best][1]
+                faces.append(FaceFrame(**{**f.__dict__, "t": t}))  # type: ignore[union-attr]
+            else:
+                faces.append(FaceFrame(t=t, found=False))
+
+        return Utterance(id=uid, t0=t0, t1=t1, frames=frames, frame_times=times, faces=faces,
+                         audio=self.mic.window(t0, t1), sample_rate=self.mic.sample_rate, wall_t1_ms=wall_ms)
+
+
+# -------------------------------------------------------------------------- saving
+
+def save_utterance(utt: Utterance, root: Path = SETTINGS.utterances_dir, ref: str = "",
+                   extra_meta: dict | None = None) -> Path:
+    """Write video.mp4 (25 fps), audio.wav, face.npz, meta.json and ref.txt."""
+    out = root / f"{utt.id:04d}"
+    out.mkdir(parents=True, exist_ok=True)
+
+    if utt.frames:
+        h, w = utt.frames[0].shape[:2]
+        writer = cv2.VideoWriter(str(out / "video.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), SETTINGS.video_fps, (w, h))
+        for f in utt.frames:
+            writer.write(f)
+        writer.release()
+
+    with wave.open(str(out / "audio.wav"), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(utt.sample_rate)
+        wf.writeframes(utt.audio.astype(np.int16).tobytes())
+
+    save_face_track(out / "face.npz", utt.faces)
+    (out / "ref.txt").write_text(ref.strip() + ("\n" if ref.strip() else ""))
+    meta = {"id": utt.id, "t0": utt.t0, "t1": utt.t1, "duration_s": utt.duration,
+            "n_frames": len(utt.frames), "audio_samples": int(utt.audio.size), **(extra_meta or {})}
+    (out / "meta.json").write_text(json.dumps(meta, indent=2, default=str))
+    return out
+
+
+def save_face_track(path: Path, faces: list[FaceFrame]) -> None:
+    keys = sorted({k for f in faces for k in f.blendshapes})
+    n = len(faces)
+    kp = np.full((n, 4, 2), np.nan, dtype=np.float32)
+    for i, f in enumerate(faces):
+        if f.keypoints is not None:
+            kp[i] = f.keypoints
+    np.savez_compressed(
+        path,
+        t=np.array([f.t for f in faces]),
+        found=np.array([f.found for f in faces]),
+        pose=np.array([[f.yaw, f.pitch, f.roll] for f in faces], dtype=np.float32).reshape(n, 3),
+        mouth_open=np.array([f.mouth_open for f in faces], dtype=np.float32),
+        keypoints=kp,
+        blend_names=np.array(keys),
+        blend=np.array([[f.blendshapes.get(k, 0.0) for k in keys] for f in faces], dtype=np.float32).reshape(n, len(keys)),
+    )
+
+
+def load_face_track(path: Path) -> list[FaceFrame]:
+    d = np.load(path, allow_pickle=False)
+    names = [str(x) for x in d["blend_names"]]
+    out = []
+    for i in range(len(d["t"])):
+        kp = d["keypoints"][i]
+        out.append(FaceFrame(
+            t=float(d["t"][i]), found=bool(d["found"][i]),
+            yaw=float(d["pose"][i, 0]), pitch=float(d["pose"][i, 1]), roll=float(d["pose"][i, 2]),
+            blendshapes={n: float(v) for n, v in zip(names, d["blend"][i])},
+            keypoints=None if np.isnan(kp).any() else kp, mouth_open=float(d["mouth_open"][i]),
+        ))
+    return out
+
+
+def read_video(path: str | Path) -> tuple[list[np.ndarray], list[float]]:
+    cap = cv2.VideoCapture(str(path))
+    fps = cap.get(cv2.CAP_PROP_FPS) or SETTINGS.video_fps
+    frames = []
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        frames.append(frame)
+    cap.release()
+    return frames, [i / fps for i in range(len(frames))]
+
+
+def read_wav(path: str | Path) -> tuple[np.ndarray, int]:
+    with wave.open(str(path), "rb") as wf:
+        return np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16), wf.getframerate()
+
+
+# ----------------------------------------------------------------------------- cli
+def list_devices() -> None:
+    import sounddevice as sd
+
+    print("Audio input devices (use index or name substring for EMPLOYEE_MIC / CUSTOMER_MIC):")
+    default_in = sd.default.device[0]
+    for idx, dev in enumerate(sd.query_devices()):
+        if dev["max_input_channels"] > 0:
+            mark = "*" if idx == default_in else " "
+            print(f" {mark} [{idx}] {dev['name']}  ({int(dev['default_samplerate'])} Hz)")
+    print("\nCameras (CAMERA_INDEX):")
+    for idx in range(4):
+        cap = cv2.VideoCapture(idx)
+        if cap.isOpened():
+            ok, frame = cap.read()
+            shape = f"{frame.shape[1]}x{frame.shape[0]}" if ok else "no frames (permission?)"
+            print(f"   [{idx}] {shape}")
+        cap.release()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--list-devices", action="store_true")
+    args = parser.parse_args()
+    if args.list_devices:
+        list_devices()
+    else:
+        parser.print_help()

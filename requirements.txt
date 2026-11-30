@@ -1,0 +1,26 @@
+# Python 3.12 (Chaplin / Auto-AVSR is run on 3.12 upstream). Pinned to the versions verified in this repo.
+# Lip reading (Auto-AVSR via third_party/chaplin)
+torch==2.15.0
+torchvision==0.29.2
+scikit-image==0.26.0
+six==1.17.0
+setuptools==84.2.1        # provides the distutils shim espnet still imports on Python 3.12
+# Vision
+mediapipe==1.2.3
+opencv-python==5.1.0.95
+av==19.0.2
+# Audio
+sounddevice==0.5.6
+# Numerics / text
+numpy==2.5.5
+scipy==1.18.1
+rapidfuzz==3.14.6
+jiwer==4.0.0
+# Server + APIs
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+websockets==17.4
+httpx==0.29.0
+python-dotenv==1.2.4
+# Tests
+pytest==9.2.0
