@@ -24,6 +24,7 @@ export type Live = {
   ptt: boolean
   weights: { audio: number; lips: number }
   emotion?: Emotion
+  activity?: { voice: boolean; mouth: boolean }
   tracking?: { head: Point[]; lips: Point[] } | null
   profile?: { stutter_filter: boolean; tic_sensitivity: number }
 }

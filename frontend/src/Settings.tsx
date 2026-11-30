@@ -20,6 +20,8 @@ type Props = {
   setCamera: (v: boolean) => void
   onCalibrate: () => void
   canCalibrate: boolean
+  talkMode: 'hold' | 'tap'
+  setTalkMode: (m: 'hold' | 'tap') => void
 }
 
 const Option = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) => (
@@ -40,6 +42,13 @@ export function Settings(p: Props) {
 
   return (
     <div ref={sheet} className={`sheet ${p.open ? 'is-open' : ''}`} role="dialog" aria-label="Settings" aria-hidden={!p.open}>
+      <div className="sheet-row">
+        <span className="sheet-key">Talk</span>
+        <span className="sheet-val">
+          <Option on={p.talkMode === 'hold'} onClick={() => p.setTalkMode('hold')}>Hold to talk</Option>
+          <Option on={p.talkMode === 'tap'} onClick={() => p.setTalkMode('tap')}>Tap, then pause</Option>
+        </span>
+      </div>
       <div className="sheet-row">
         <span className="sheet-key">Voice</span>
         <span className="sheet-val">{voices.map((v) => <Option key={v.id} on={p.voiceId === v.id} onClick={() => p.setVoice(v.id)}>{v.name}</Option>)}</span>

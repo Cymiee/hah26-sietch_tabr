@@ -11,6 +11,13 @@ import { SplitFlap } from './SplitFlap'
 import { textLimit, toneAdverb, tones, toneVector } from './voice'
 import type { Emotion, ToneId, VoiceId } from './voice'
 
+type TalkMode = 'hold' | 'tap'
+// Tap mode: ends by itself after this much stillness (no voice and no mouth movement)...
+const PAUSE_TO_SEND_MS = 1300
+// ...or gives up if nothing was said at all, or a sentence runs past the backend's 8 s limit.
+const NOTHING_SAID_MS = 7000
+const MAX_TURN_MS = 8000
+
 type Calibration = { index: number; total: number; text: string } | { done: true; weights: { audio: number; lips: number } } | null
 
 export function App() {
@@ -31,8 +38,17 @@ export function App() {
   const [sensitivity, setSensitivity] = useState(4)
   const [health, setHealth] = useState<Health | null>(null)
   const [settings, setSettings] = useState(false)
+  // Between release and the result: what was heard so far, and when processing started (0 = not processing).
+  const [pending, setPending] = useState<{ text: string; since: number } | null>(null)
+  const [, setTick] = useState(0)
+  const [talkMode, setTalkModeState] = useState<TalkMode>(() => (localStorage.getItem('equivox.talk') === 'tap' ? 'tap' : 'hold'))
+  const setTalkMode = (m: TalkMode) => { setTalkModeState(m); localStorage.setItem('equivox.talk', m) }
+  const turn = useRef({ start: 0, heard: false, lastActive: 0 })
+  const talkModeRef = useRef(talkMode)
+  talkModeRef.current = talkMode
   const [toneMenu, setToneMenu] = useState(false)
   const outputEpoch = useRef(0)
+  const partialRef = useRef('')
   const down = useRef(false)
   const seen = useRef(new Set<number>())
   const sendRef = useRef<(message: object) => boolean>(() => false)
@@ -68,14 +84,16 @@ export function App() {
   const { connected, send } = useRecognition((event) => {
     if (event.type === 'live') {
       setLive(event)
+      if (down.current && talkModeRef.current === 'tap') autoStop(event.activity)
       if (event.profile) { setStutter(event.profile.stutter_filter); setSensitivity(event.profile.tic_sensitivity) }
-    } else if (event.type === 'partial') setPartial(event.text)
+    } else if (event.type === 'partial') { setPartial(event.text); partialRef.current = event.text }
     else if (event.type === 'customer') setCustomer(event.text)
     else if (event.type === 'tic') flash(`${event.source === 'head' ? 'Head' : 'Facial'} tic noticed, its words are filtered`)
-    else if (event.type === 'calib_prompt') setCalibration({ index: event.index, total: event.total, text: event.text })
-    else if (event.type === 'calib_done') { setCalibration({ done: true, weights: event.weights }); window.setTimeout(() => setCalibration(null), 4500) }
+    else if (event.type === 'calib_prompt') { setPending(null); setCalibration({ index: event.index, total: event.total, text: event.text }) }
+    else if (event.type === 'calib_done') { setPending(null); setCalibration({ done: true, weights: event.weights }); window.setTimeout(() => setCalibration(null), 4500) }
     else if (event.type === 'sentence' && !seen.current.has(event.id)) {
       seen.current.add(event.id)
+      setPending(null)
       setPartial('')
       if (!event.text.trim()) { flash('Nothing heard, try again'); return }
       setSentence(event)
@@ -97,27 +115,53 @@ export function App() {
   function begin() {
     if (down.current || !connected) return
     setPartial('')
+    partialRef.current = ''
+    setPending(null)
     setSettings(false)
     setToneMenu(false)
     void player.enable().catch(() => undefined)
     void fetch('/api/tts/warm', { method: 'POST' }).catch(() => undefined)
-    if (send({ type: 'ptt_down' })) { down.current = true; setPtt(true) }
+    if (send({ type: 'ptt_down' })) {
+      down.current = true
+      setPtt(true)
+      const now = performance.now()
+      turn.current = { start: now, heard: false, lastActive: now }
+    }
   }
+  function autoStop(activity?: { voice: boolean; mouth: boolean }) {
+    const now = performance.now()
+    const t = turn.current
+    if (activity && (activity.voice || activity.mouth)) { t.heard = true; t.lastActive = now }
+    const paused = t.heard && now - t.lastActive > PAUSE_TO_SEND_MS
+    const silent = !t.heard && now - t.start > NOTHING_SAID_MS
+    if (paused || silent || now - t.start > MAX_TURN_MS) endRef.current()
+  }
+  function toggle() { if (down.current) end(); else begin() }
   function end() {
     if (!down.current) return
     down.current = false
     setPtt(false)
+    setPending({ text: partialRef.current, since: performance.now() })
     send({ type: 'ptt_up' })
   }
   const endRef = useRef(end)
   endRef.current = end
   useEffect(() => {
-    const release = () => endRef.current()
+    const release = () => { if (talkModeRef.current === 'hold') endRef.current() }
     window.addEventListener('blur', release)
     window.addEventListener('pointerup', release)
     window.addEventListener('pointercancel', release)
     return () => { window.removeEventListener('blur', release); window.removeEventListener('pointerup', release); window.removeEventListener('pointercancel', release) }
   }, [])
+
+  useEffect(() => {
+    if (!pending) return
+    const tick = window.setInterval(() => setTick((n) => n + 1), 200)
+    const giveUp = window.setTimeout(() => { setPending(null); flash('That took too long, try again') }, 15000)
+    return () => { window.clearInterval(tick); window.clearTimeout(giveUp) }
+  }, [pending, flash])
+  const pendingFor = pending ? performance.now() - pending.since : 0
+  const stage = pendingFor < 450 ? 'Hearing' : pendingFor < 1100 ? 'Reading your lips' : 'Choosing the words'
 
   const held = Boolean(sentence && !sentence.auto_speak)
   function confirm() {
@@ -143,12 +187,12 @@ export function App() {
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
-      if (event.code === 'Space' && !event.repeat && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); begin() }
+      if (event.code === 'Space' && !event.repeat && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); if (talkMode === 'tap') toggle(); else begin() }
       else if (event.key === 'Enter' && held) { event.preventDefault(); confirm() }
       else if ((event.key === 'r' || event.key === 'R') && held) retry()
       else if (event.key === 'Escape' && busy) stop()
     }
-    function keyup(event: KeyboardEvent) { if (event.code === 'Space' && down.current) { event.preventDefault(); end() } }
+    function keyup(event: KeyboardEvent) { if (talkMode === 'hold' && event.code === 'Space' && down.current) { event.preventDefault(); end() } }
     window.addEventListener('keydown', keydown)
     window.addEventListener('keyup', keyup)
     return () => { window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup) }
@@ -199,11 +243,17 @@ export function App() {
                 </div>
               ) : (
                 <div className="slate" key={`calib-${calibration.index}`}>
-                  <span className="kicker">Calibration {calibration.index} / {calibration.total} · hold space, read it aloud</span>
+                  <span className="kicker">Calibration {calibration.index} / {calibration.total} · {talkMode === 'tap' ? 'tap space' : 'hold space'}, read it aloud</span>
                   <p className="caption">{calibration.text}</p>
                   <div className="progress"><span style={{ width: `${(calibration.index / calibration.total) * 100}%` }} /></div>
                 </div>
               )
+            ) : pending ? (
+              <div className="slate" key="pending" aria-busy="true">
+                <span className="kicker">{stage}<span className="ellipsis" /></span>
+                <p className="caption caption-pending">{pending.text || 'Understanding what you said'}</p>
+                <div className="sweep" />
+              </div>
             ) : ptt || partial ? (
               <div className="slate" key="listening">
                 <span className="kicker">Listening</span>
@@ -250,7 +300,7 @@ export function App() {
             ) : (
               <div className="slate" key="idle">
                 <span className="kicker">Ready</span>
-                <p className="caption caption-idle">Hold space and speak, or simply mouth the words.</p>
+                <p className="caption caption-idle">{talkMode === 'tap' ? 'Tap space and speak, then simply pause.' : 'Hold space and speak, or simply mouth the words.'}</p>
               </div>
             )}
           </div>
@@ -258,14 +308,18 @@ export function App() {
       </main>
 
       <footer className="bar">
-        <button className={`talk ${ptt ? 'is-on' : ''}`} disabled={!connected}
-          onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); begin() }}
-          onPointerUp={end} onPointerCancel={end}
-          onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); begin() } }}
-          onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); end() } }}>
+        <button className={`talk ${ptt ? 'is-on' : ''}`} disabled={!connected} aria-pressed={talkMode === 'tap' ? ptt : undefined}
+          onPointerDown={(e) => {
+            e.preventDefault()
+            if (talkMode === 'tap') { toggle(); return }
+            e.currentTarget.setPointerCapture(e.pointerId); begin()
+          }}
+          onPointerUp={() => { if (talkMode === 'hold') end() }} onPointerCancel={() => { if (talkMode === 'hold') end() }}
+          onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); if (talkMode === 'tap') toggle(); else begin() } }}
+          onKeyUp={(e) => { if (talkMode === 'hold' && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); end() } }}>
           <Mic size={16} strokeWidth={1.6} />
           <Bars mode={mode} level={live?.level ?? 0} analyser={player.readAnalyser} />
-          <span>{ptt ? 'release to send' : 'hold space'}</span>
+          <span>{ptt ? (talkMode === 'tap' ? 'pause or tap to send' : 'release to send') : talkMode === 'tap' ? 'tap to talk' : 'hold space'}</span>
         </button>
         {busy && <button type="button" className="icon" aria-label="Stop speaking" onClick={stop}><Square size={13} /></button>}
         <input className="type" aria-label="Type a sentence to speak" placeholder="or type it…" value={text} maxLength={textLimit}
@@ -278,6 +332,7 @@ export function App() {
           stutter={stutter} setStutter={(v) => { setStutter(v); profile({ stutter_filter: v }) }}
           sensitivity={sensitivity} setSensitivity={(v) => { setSensitivity(v); profile({ tic_sensitivity: v }) }}
           camera={camera} setCamera={setCamera} canCalibrate={connected && calibration === null}
+          talkMode={talkMode} setTalkMode={setTalkMode}
           onCalibrate={() => send({ type: 'calib_start' })} />
       </footer>
 

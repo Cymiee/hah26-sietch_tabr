@@ -73,6 +73,7 @@ class State:
         self.next_id = 1
         self.scenario = 0
         self.ptt = False
+        self.ptt_since = 0.0
         self.ptt_up_ms: dict[int, int] = {}
         self.calib_index: int | None = None
         self.profile: dict = {}
@@ -95,6 +96,7 @@ async def live_loop() -> None:
         await asyncio.sleep(0.1)
         t = time.monotonic() - t0
         sc = SCENARIOS[state.scenario % len(SCENARIOS)]
+        talking = state.ptt and time.monotonic() - state.ptt_since < 2.0
         if state.ptt and sc["label"] in ("crowd noise", "silent mouthing"):
             lips = sc["weights"]["lips"]
         else:
@@ -102,7 +104,9 @@ async def live_loop() -> None:
         await broadcast({"type": "live", "weights": {"audio": round(1 - lips, 2), "lips": round(lips, 2)}, "face": True,
                          "level": round(0.02 + (0.05 if state.ptt else 0.0) + random.random() * 0.01, 4),
                          "av_sync": round(0.45 + random.random() * 0.1, 2) if state.ptt else None, "ptt": state.ptt,
-                         "emotion": sc["emotion"] if state.ptt else {"tone": "neutral", "intensity": 0.0}})
+                         "emotion": sc["emotion"] if state.ptt else {"tone": "neutral", "intensity": 0.0},
+                         # speech activity: "talks" for the first 2 s of each turn, so tap-to-talk auto-stops
+                         "activity": {"voice": talking, "mouth": talking}})
 
 
 async def customer_loop() -> None:
@@ -194,6 +198,7 @@ async def ws_endpoint(ws: WebSocket) -> None:
             kind = msg.get("type")
             if kind == "ptt_down":
                 state.ptt = True
+                state.ptt_since = time.monotonic()
                 if SCENARIOS[state.scenario % len(SCENARIOS)].get("tic") and state.calib_index is None:
                     asyncio.create_task(tic_during_ptt())
             elif kind == "ptt_up" and state.ptt:

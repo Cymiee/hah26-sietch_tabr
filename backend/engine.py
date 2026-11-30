@@ -77,6 +77,7 @@ class Engine:
 
         self._ptt_open = False
         self._last_release = float("-inf")  # monotonic time of the last push-to-talk release
+        self._noise_floor = 0.01  # employee-mic RMS between turns (for speech-activity detection)
         self._last_pushed_t = 0.0
         self.pending: dict[int, Pending] = {}
         self.calib: calibration.Session | None = None
@@ -196,11 +197,28 @@ class Engine:
         q_audio = 1.0 if sync is None else 0.5 + 0.5 * min(1.0, max(0.0, sync / 0.4))
         a, lw = p["audio"] * q_audio, p["lips"] * q_lips
         tot = a + lw or 1.0
+        activity = self._activity(noise, recent)  # type: ignore[arg-type]
         return {"type": "live", "weights": {"audio": round(a / tot, 2), "lips": round(lw / tot, 2)}, "face": face_now,
+                "activity": activity,
                 "level": round(float(noise), 4), "av_sync": None if sync is None else round(sync, 2),
                 "ptt": self._ptt_open, "emotion": self.expression.estimate(recent[-15:]),  # type: ignore[arg-type]
                 "tracking": recent[-1].overlay if face_now else None,
                 "profile": {"stutter_filter": self.profile.stutter_filter, "tic_sensitivity": self.profile.tic_sensitivity}}
+
+    def _activity(self, level: float, recent: list[FaceFrame]) -> dict[str, bool]:
+        """Is the employee speaking right now - by voice, or by mouth movement (silent mouthing)?
+
+        Used by the frontend's tap-to-talk mode to end a sentence after a pause. Voice = mic level above
+        2.5x the room's noise floor (learned between turns); mouth = lip aperture changing over the
+        last half second.
+        """
+        if not self._ptt_open:  # learn the room's noise floor between turns (fast down, slow up)
+            self._noise_floor += (0.3 if level < self._noise_floor else 0.01) * (level - self._noise_floor)
+        voice = level > max(0.012, 2.5 * self._noise_floor)
+        now = time.monotonic()
+        mouth_track = [f.mouth_open for f in recent if f.found and f.t >= now - 0.5]
+        mouth = len(mouth_track) > 3 and float(np.mean(np.abs(np.diff(mouth_track)))) > 0.005
+        return {"voice": bool(voice), "mouth": bool(mouth)}
 
     # ---------------------------------------------------------------- push-to-talk
     def ptt_down(self) -> int | None:
