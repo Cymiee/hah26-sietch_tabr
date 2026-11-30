@@ -23,7 +23,7 @@ class FakeLLM:
         self.calls = 0
         self.last_user = ""
 
-    async def complete_json(self, system: str, user: str, max_tokens=None) -> str:
+    async def complete_json(self, system: str, user: str, max_tokens=None, model=None) -> str:
         self.calls += 1
         self.last_user = user
         await asyncio.sleep(self.delay)
@@ -163,3 +163,49 @@ def test_phrase_snapping(out, unsure, expected):
         assert phrase is None
     else:
         assert text == expected
+
+
+class HedgeLLM:
+    """Primary model is slow, fallback is fast (free-tier tail latency)."""
+
+    configured = True
+    timeout_s = 2.0
+    fallback_models = ["backup"]
+
+    def __init__(self, primary_delay: float, backup_delay: float = 0.1):
+        self.delays = {None: primary_delay, "backup": backup_delay}
+        self.calls: list[str | None] = []
+
+    async def complete_json(self, system, user, max_tokens=None, model=None):
+        self.calls.append(model)
+        await asyncio.sleep(self.delays[model])
+        return json.dumps({"text": f"Answer from {model or 'primary'}.", "unsure": [], "confidence": 0.9, "source": "both"})
+
+
+def test_slow_primary_is_hedged_and_fast_backup_wins():
+    from backend.fusion import llm_decode
+
+    llm = HedgeLLM(primary_delay=1.6)
+    t = asyncio.run(asyncio.wait_for(llm_decode(llm, "s", "u", hedge_after_s=0.3), 3))
+    data, _, reason = t
+    assert reason is None and data["text"] == "Answer from backup."
+    assert llm.calls == [None, "backup"]
+
+
+def test_fast_primary_is_not_hedged():
+    from backend.fusion import llm_decode
+
+    llm = HedgeLLM(primary_delay=0.05)
+    data, _, _ = asyncio.run(llm_decode(llm, "s", "u", hedge_after_s=0.3))
+    assert data["text"] == "Answer from primary." and llm.calls == [None]
+
+
+def test_vsr_length_bucket_padding_repeats_last_frame():
+    import torch
+
+    from backend.vsr import BUCKET, LipReader
+
+    x = torch.arange(13, dtype=torch.float32).view(1, 13, 1, 1).expand(1, 13, 2, 2)
+    y = LipReader.pad_to_bucket(x)
+    assert y.shape[1] % BUCKET == 0 and y.shape[1] - 13 < BUCKET
+    assert torch.equal(y[:, 13:], x[:, -1:].expand(-1, y.shape[1] - 13, -1, -1))

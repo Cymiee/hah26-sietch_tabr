@@ -34,6 +34,10 @@ log = logging.getLogger(__name__)
 
 _MEAN, _STD = 0.421, 0.165  # LRS3 grayscale normalisation used by Auto-AVSR
 _CROP = 88
+# MPS compiles kernels per input shape: the first clip of a new length is ~4x slower. Clips are padded
+# (last frame repeated, <= 0.28 s) to a multiple of BUCKET frames, and all buckets are pre-compiled.
+BUCKET = 8
+WARM_BUCKETS = [*range(48, 129, BUCKET), *range(16, 48, BUCKET), *range(136, 201, BUCKET)]  # common lengths first
 
 
 def _ensure_chaplin_on_path() -> None:
@@ -88,6 +92,7 @@ class LipReader:
         self._tokens: list[str] = []
         self._video_process = None
         self.load_seconds = 0.0
+        self.last_timing: dict[str, int] = {}  # ms per stage of the last inference
 
     # ------------------------------------------------------------------ setup
     def load(self) -> LipReader:
@@ -127,7 +132,7 @@ class LipReader:
         )
         return self
 
-    def warmup(self, frames: int = 50) -> float:
+    def warmup(self, frames: int = 56) -> float:
         """Run one inference on a synthetic clip so first real call is not slow."""
         self.load()
         clip = torch.zeros(1, frames, _CROP, _CROP)
@@ -135,6 +140,42 @@ class LipReader:
         with self._lock, torch.inference_mode():
             self._beam(self._encode(clip))
         return time.perf_counter() - t
+
+    def warm_buckets(self, buckets: list[int] | None = None) -> float:
+        """Pre-compile the encoder for every length bucket (run in a background thread at startup).
+
+        Each bucket takes the lock separately, so a live request waits for at most one step.
+        """
+        if self.device.type != "mps":
+            return 0.0
+        t = time.perf_counter()
+        for n in buckets or WARM_BUCKETS:
+            with self._lock, torch.inference_mode():
+                self._encode(torch.zeros(1, n, _CROP, _CROP))
+        return time.perf_counter() - t
+
+    def ping(self) -> None:
+        """Tiny encoder pass to keep the GPU clocked up while the employee is still speaking.
+
+        Measured on M1: the first encode after 3 s idle took 306 ms vs 140-147 ms with a ping every 250 ms.
+        Skipped if a real inference holds the model.
+        """
+        if self.device.type != "mps" or self._model is None or not self._lock.acquire(blocking=False):
+            return
+        try:
+            with torch.inference_mode():
+                self._encode(torch.zeros(1, 16, _CROP, _CROP))
+        finally:
+            self._lock.release()
+
+    @staticmethod
+    def pad_to_bucket(x: torch.Tensor) -> torch.Tensor:
+        """(1, T, H, W) -> (1, T', H, W) with T' a multiple of BUCKET, repeating the last frame."""
+        t = x.shape[1]
+        extra = (-t) % BUCKET
+        if extra == 0:
+            return x
+        return torch.cat([x, x[:, -1:].expand(-1, extra, -1, -1)], dim=1)
 
     # ------------------------------------------------------------ preprocessing
     def preprocess(self, frames_bgr: list[np.ndarray], keypoints: list[np.ndarray | None]) -> torch.Tensor:
@@ -166,8 +207,17 @@ class LipReader:
         return enc.to(self.search_device)
 
     def _decode(self, x: torch.Tensor) -> list[Hypothesis]:
+        if self.device.type == "mps":
+            x = self.pad_to_bucket(x)
+        t_wait = time.perf_counter()
         with self._lock, torch.inference_mode():
-            hyps = self._beam(self._encode(x))[: self.nbest]
+            t0 = time.perf_counter()
+            enc = self._encode(x)
+            t1 = time.perf_counter()
+            hyps = self._beam(enc)[: self.nbest]
+            t2 = time.perf_counter()
+        self.last_timing.update(lock_wait=int((t0 - t_wait) * 1000), encoder=int((t1 - t0) * 1000),
+                                beam=int((t2 - t1) * 1000), frames=int(x.shape[1]))
         out: list[Hypothesis] = []
         for h in hyps:
             ids = [int(i) for i in h.yseq.tolist()[1:]]  # drop <sos>
@@ -188,7 +238,10 @@ class LipReader:
 
     def infer(self, frames_bgr: list[np.ndarray], keypoints: list[np.ndarray | None]) -> list[Hypothesis]:
         """Top-k lip-reading hypotheses for a 25 fps clip, best first."""
-        return self._decode(self.preprocess(frames_bgr, keypoints))
+        t = time.perf_counter()
+        x = self.preprocess(frames_bgr, keypoints)
+        self.last_timing = {"crop": int((time.perf_counter() - t) * 1000)}
+        return self._decode(x)
 
     def infer_video(self, path: str | Path) -> list[Hypothesis]:
         """Convenience path for saved clips: track faces, then infer."""

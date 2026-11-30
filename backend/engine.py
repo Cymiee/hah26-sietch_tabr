@@ -94,7 +94,8 @@ class Engine:
             reader = LipReader().load()
             warm = reader.warmup()
             self.lip_reader = reader
-            log.info("lip reader ready (warm-up %.2fs)", warm)
+            log.info("lip reader ready (warm-up %.2fs); pre-compiling length buckets in background", warm)
+            self.pool.submit(lambda: log.info("lip reader buckets warm in %.1fs", reader.warm_buckets()))
         except Exception as exc:  # the system still works audio-only
             self.vsr_error = f"{type(exc).__name__}: {exc}"
             log.error("lip reader unavailable: %s", self.vsr_error)
@@ -111,7 +112,8 @@ class Engine:
 
     def status(self) -> dict:
         return {
-            "camera": {"ok": self.camera.ok, "fps": round(self.camera.fps, 1), "error": self.camera.error},
+            "camera": {"ok": self.camera.ok, "index": self.camera.index, "fps": round(self.camera.fps, 1),
+                       "error": self.camera.error},
             "face_ms": round(self.faces.ms_per_frame, 1),
             "employee_mic": self.employee_mic.error or "ok",
             "customer_mic": (self.customer_mic.error or "ok") if self.customer_mic else "disabled",
@@ -180,25 +182,53 @@ class Engine:
             self.asr_employee.push(block.tobytes(), t)  # type: ignore[union-attr]
             self._last_pushed_t = t
         self._ptt_open = True
+        self.faces.mode = "full"
+        if self.loop is not None and self.lip_reader is not None:
+            self.loop.create_task(self._gpu_keep_warm())
         return uid
+
+    async def _gpu_keep_warm(self, period_s: float = 0.25) -> None:
+        """While the key is held, keep the GPU from clocking down before lip reading starts."""
+        loop = asyncio.get_running_loop()
+        while self._ptt_open and self.lip_reader is not None:
+            await loop.run_in_executor(self.pool, self.lip_reader.ping)
+            await asyncio.sleep(period_s)
 
     async def ptt_up(self, ref: str = "", extra_meta: dict | None = None, layers: Layers | None = None) -> dict | None:
         if not self._ptt_open:
             return None
         self._ptt_open = False
         t_release = time.perf_counter()
-        utt = self.recorder.ptt_up()
+        # ASR finalisation starts at once; cutting the clip (which waits for face tracking to reach
+        # the release time) runs off the event loop in parallel.
+        asr_task = asyncio.create_task(self._finalize_asr())
+        utt = await asyncio.get_running_loop().run_in_executor(None, self.recorder.ptt_up)
         if utt is None:
+            self.faces.mode = "idle"
+            asr_task.cancel()
             return None
+        self.faces.mode = "paused"  # free CPU/GPU for lip reading (it no longer needs new frames)
+        try:
+            return await self._process(utt, t_release, asr_task, ref, extra_meta, layers)
+        finally:
+            if not self._ptt_open:
+                self.faces.mode = "idle"
+
+    async def _finalize_asr(self) -> tuple[Turn | None, int]:
+        t = time.perf_counter()
+        turn = await self.asr_employee.force_endpoint()
+        return turn, int((time.perf_counter() - t) * 1000)
+
+    async def _process(self, utt: Utterance, t_release: float, asr_task: asyncio.Task, ref: str,
+                       extra_meta: dict | None, layers: Layers | None) -> dict | None:
         self.customer.block(utt.t0, utt.t1)
         if self.calib is not None:
             ref = ref or self.calib.current_text
 
         async def run_asr() -> tuple[list[Word], int]:
-            t = time.perf_counter()
-            turn = await self.asr_employee.force_endpoint()
+            turn, ms = await asr_task
             words = [w for w in (turn.words if turn else []) if w.start is None or w.start <= utt.t1 + 0.3]
-            return words, int((time.perf_counter() - t) * 1000)
+            return words, ms
 
         async def run_vsr() -> tuple[list[Hypothesis], int, str | None]:
             t = time.perf_counter()
@@ -233,6 +263,7 @@ class Engine:
         total_ms = int((time.perf_counter() - t_release) * 1000)
         timings = {"asr": asr_ms, "vsr": vsr_ms, "llm": result.fusion.get("llm_ms", 0), "fusion": fusion_ms,
                    "total_backend": total_ms}
+        vsr_detail = dict(self.lip_reader.last_timing) if self.lip_reader else {}
         msg = result.to_message(timings)
         self.emit(msg)
 
@@ -242,7 +273,7 @@ class Engine:
         meta = {
             "asr_words": [w.to_dict() for w in asr_words], "lip_hyps": [h.to_dict() for h in hyps],
             "vsr_error": vsr_err, "tics": [iv.to_dict() for iv in tics], "customer_question": inp.customer_question,
-            "result": result.to_dict(), "timings": timings, "ptt_up_wall_ms": utt.wall_t1_ms,
+            "result": result.to_dict(), "timings": timings, "vsr_detail": vsr_detail, "ptt_up_wall_ms": utt.wall_t1_ms,
             "profile": {k: v for k, v in self.profile.to_dict().items() if k != "baseline"},
             "llm": {"provider": self.llm.provider, "model": self.llm.model}, **(extra_meta or {}),
         }

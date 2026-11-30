@@ -36,10 +36,12 @@ FACE_CHANNELS = (
 CHANNELS = HEAD_CHANNELS + FACE_CHANNELS
 _BLINK_PAIRS = (("eyeBlinkLeft", "eyeSquintLeft"), ("eyeBlinkRight", "eyeSquintRight"))
 
-# Uncalibrated defaults (speed units: deg/s for head, blendshape-units/s for face).
+# Uncalibrated defaults (speed units: deg/s for head, blendshape-units/s for face), set from a real
+# recording of normal behaviour on the demo laptop (yaw up to 69 deg/s, squint up to 2.4/s) so that
+# normal motion stays below k = 4 while a tic jerk (150-400 deg/s) or a hard squeeze (~9/s) is far above.
 # Replaced by the employee's own numbers after calibration.
-_DEFAULT_MEAN = {**{c: 6.0 for c in HEAD_CHANNELS}, **{c: 0.3 for c in FACE_CHANNELS}}
-_DEFAULT_STD = {**{c: 10.0 for c in HEAD_CHANNELS}, **{c: 0.6 for c in FACE_CHANNELS}}
+_DEFAULT_MEAN = {**{c: 8.0 for c in HEAD_CHANNELS}, **{c: 0.3 for c in FACE_CHANNELS}}
+_DEFAULT_STD = {**{c: 18.0 for c in HEAD_CHANNELS}, **{c: 0.9 for c in FACE_CHANNELS}}
 _MIN_STD = {**{c: 3.0 for c in HEAD_CHANNELS}, **{c: 0.15 for c in FACE_CHANNELS}}
 
 

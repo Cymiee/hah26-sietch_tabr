@@ -2,6 +2,27 @@
 
 Measured numbers only. Hardware: MacBook Pro, Apple M1 (8-core CPU, 8-core GPU), 8 GB RAM, macOS 27.2, no NVIDIA GPU.
 
+## 30 Nov, 17:00 (Dubai): first real end-to-end runs (camera working)
+
+Camera: OpenCV index 1 is the FaceTime HD camera (index 0 is the iPhone Continuity Camera, which delivers black frames when
+idle); set `CAMERA_INDEX=1`. Face tracking 9.5-10.3 ms/frame at 30 fps.
+
+### Latency engineering on real push-to-talk (release -> sentence, measured in the live server)
+| Step | Lip reading | Total backend | Finding |
+|---|---|---|---|
+| first real run | 1,897 ms | 3,930 ms | LLM hit the 2 s timeout (free-tier tail latency); MPS compiles per new clip length |
+| + length buckets pre-compiled, hedged LLM requests | 1,158-1,270 ms | 2,106-2,212 ms | no LLM timeouts; lip reading still slow in-server |
+| + face tracking paused while decoding | 1,152-1,283 ms | 2,045-2,170 ms | A/B in-process: tracking running 1.2-2.1 s vs paused 0.85-1.07 s |
+| + GPU kept warm while the key is held | **729-791 ms** | **1,318-2,196 ms** | encoder after 3 s idle 306 ms vs 140-147 ms with pings |
+
+Breakdown of the last runs: ASR final 222-285 ms (parallel with lip reading), lip reading crop 62-85 / encoder 129-170 /
+beam 472-561 ms, LLM 535-1,345 ms (Gemini free tier, variable). Estimated end-to-end with a 0.5 s first TTS chunk: about 1.8-2.7 s
+(target <= 3.5 s); real end-to-end is logged once the frontend sends `audio_started`.
+
+### Motor-tic defaults
+Uncalibrated defaults produced 3 false tics in 4 s of normal behaviour (real yaw speed up to 69 deg/s). Defaults were reset from that
+recording (head sigma 18 deg/s, face sigma 0.9/s), giving 0 false tics in the following runs. Calibration replaces them per person.
+
 ## 30 Nov, 16:35 (Dubai)
 
 ### Speech recognition: live test (AssemblyAI)

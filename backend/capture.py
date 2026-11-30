@@ -91,6 +91,34 @@ def resample_nearest(times: list[float], t0: float, t1: float, fps: float) -> li
 
 
 # -------------------------------------------------------------------------- camera
+def _open_camera(index: int, width: int, height: int) -> cv2.VideoCapture:
+    cap = cv2.VideoCapture(index)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+    return cap
+
+
+def find_camera(width: int, height: int, max_index: int = 4) -> int | None:
+    """First camera index that delivers real (non-black) frames.
+
+    On macOS an iPhone Continuity Camera can appear as device 0 and deliver black
+    frames while the built-in camera moves to index 1, so a fixed index is fragile.
+    """
+    for idx in range(max_index):
+        cap = _open_camera(idx, width, height)
+        try:
+            if not cap.isOpened():
+                continue
+            deadline = time.monotonic() + 1.5
+            while time.monotonic() < deadline:
+                ok, frame = cap.read()
+                if ok and float(frame.mean()) > 1.0:
+                    return idx
+        finally:
+            cap.release()
+    return None
+
+
 class Camera(threading.Thread):
     def __init__(self, index: int = SETTINGS.camera_index, width: int = SETTINGS.camera_width,
                  height: int = SETTINGS.camera_height, seconds: float = 12.0) -> None:
@@ -104,9 +132,15 @@ class Camera(threading.Thread):
         self._new_frame = threading.Condition()
 
     def run(self) -> None:
-        cap = cv2.VideoCapture(self.index)
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        if self.index < 0:
+            found = find_camera(self.width, self.height)
+            if found is None:
+                self.error = "no camera delivers frames (check macOS camera permission)"
+                log.error(self.error)
+                return
+            self.index = found
+            log.info("camera auto-selected: index %d", found)
+        cap = _open_camera(self.index, self.width, self.height)
         if not cap.isOpened():
             self.error = f"cannot open camera {self.index} (check macOS camera permission)"
             log.error(self.error)
@@ -146,7 +180,16 @@ class Camera(threading.Thread):
 
 
 class FaceWorker(threading.Thread):
-    """Tracks the face on the newest camera frame; results go to ``self.buffer``."""
+    """Tracks the face on the newest camera frame; results go to ``self.buffer``.
+
+    Rate modes (set by the engine):
+      * ``full``   - every frame, while push-to-talk is held (mouth crops + tic detection)
+      * ``idle``   - ~10 fps between turns (live "face found" indicator)
+      * ``paused`` - while a sentence is being decoded; face tracking competes with the
+                     lip reader for CPU/GPU (measured: lip reading 0.85 s -> 1.2-2.1 s)
+    """
+
+    IDLE_PERIOD_S = 0.1
 
     def __init__(self, camera: Camera, on_face: Callable[[FaceFrame], None] | None = None) -> None:
         super().__init__(daemon=True, name="face")
@@ -155,6 +198,7 @@ class FaceWorker(threading.Thread):
         self.buffer = TimedBuffer(maxlen=60 * 12)
         self.last_t = 0.0
         self.ms_per_frame = 0.0
+        self.mode = "idle"
         self._stop = threading.Event()
 
     def run(self) -> None:
@@ -163,10 +207,12 @@ class FaceWorker(threading.Thread):
         tracker = FaceTracker()
         try:
             while not self._stop.is_set():
-                if not self.camera.wait_frame(0.5):
+                if not self.camera.wait_frame(0.5) or self.mode == "paused":
                     continue
                 latest = self.camera.buffer.latest()
                 if latest is None or latest[0] <= self.last_t:
+                    continue
+                if self.mode == "idle" and latest[0] - self.last_t < self.IDLE_PERIOD_S:
                     continue
                 t, frame = latest
                 start = time.perf_counter()

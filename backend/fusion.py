@@ -204,13 +204,15 @@ class LLMClient:
     def configured(self) -> bool:
         return bool(self.api_key and self.model)
 
-    async def complete_json(self, system: str, user: str, max_tokens: int | None = None) -> str:
+    async def complete_json(self, system: str, user: str, max_tokens: int | None = None,
+                            model: str | None = None) -> str:
+        """JSON completion. ``model`` overrides the primary model (used for hedged requests)."""
         if not self.configured:
             raise LLMError("LLM not configured (set LLM_API_KEY and LLM_MODEL in .env)")
         max_tokens = max_tokens or SETTINGS.llm_max_tokens
         if self.provider == "anthropic":
             return await self._anthropic_call(system, user, max_tokens)
-        return await self._openai_compat_call(system, user, max_tokens)
+        return await self._openai_compat_call(system, user, max_tokens, model)
 
     def _client(self):
         import httpx
@@ -229,8 +231,8 @@ class LLMClient:
         except Exception as exc:
             log.debug("LLM keep-warm failed: %s", exc)
 
-    async def _openai_compat_call(self, system: str, user: str, max_tokens: int) -> str:
-        models = [self.model, *self.fallback_models]
+    async def _openai_compat_call(self, system: str, user: str, max_tokens: int, first: str | None = None) -> str:
+        models = [first] if first else [self.model, *self.fallback_models]
         for i, model in enumerate(models):
             body = {
                 "model": model,
@@ -385,6 +387,60 @@ def consensus_text(ev: Evidence) -> tuple[str, list[int], float]:
     return text[:1].upper() + text[1:], unsure, conf
 
 
+async def llm_decode(llm: LLMClient, system: str, user: str, hedge_after_s: float = 0.9) -> tuple[dict | None, str, str | None]:
+    """Call the LLM within its time budget; returns (parsed reply | None, raw text, failure reason).
+
+    Hedged requests ("The Tail at Scale", Dean & Barroso 2013): if the primary model has not answered
+    after ``hedge_after_s``, the same request is sent to the first fallback model and the first valid
+    reply wins. Free-tier latency has a long tail; this cuts it without paying for duplicate calls on
+    fast answers. Malformed JSON is retried once on the same model.
+    """
+    budget = getattr(llm, "timeout_s", SETTINGS.llm_timeout_s)
+    deadline = time.perf_counter() + budget
+    hedge_models = list(getattr(llm, "fallback_models", []) or [])[:1]
+
+    async def attempt(model: str | None) -> tuple[dict, str]:
+        last_exc: Exception | None = None
+        for _ in range(2):
+            raw = await llm.complete_json(system, user, model=model)
+            try:
+                return parse_llm_json(raw), raw
+            except (ValueError, json.JSONDecodeError) as exc:
+                last_exc = exc
+        raise ValueError(f"bad_json: {last_exc}")
+
+    tasks = [asyncio.create_task(attempt(None))]
+    reason: str | None = None
+    try:
+        while tasks:
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                return None, "", "llm_timeout"
+            wait_for = min(remaining, hedge_after_s) if (hedge_models and len(tasks) == 1) else remaining
+            done, _ = await asyncio.wait(tasks, timeout=wait_for, return_when=asyncio.FIRST_COMPLETED)
+            if not done:
+                if hedge_models and len(tasks) == 1:
+                    tasks.append(asyncio.create_task(attempt(hedge_models.pop(0))))
+                    continue
+                return None, "", "llm_timeout"
+            for task in done:
+                tasks.remove(task)
+                try:
+                    data, raw = task.result()
+                    return data, raw, None
+                except ValueError as exc:
+                    reason = str(exc)
+                except Exception as exc:  # network / provider errors -> fall back, never crash the turn
+                    reason = f"llm_error: {type(exc).__name__}: {str(exc)[:120]}"
+                    log.warning("fusion LLM failed: %s", reason)
+            if not tasks and hedge_models and time.perf_counter() < deadline:
+                tasks.append(asyncio.create_task(attempt(hedge_models.pop(0))))
+        return None, "", reason or "llm_error"
+    finally:
+        for task in tasks:
+            task.cancel()
+
+
 async def fuse(ev: Evidence, llm: LLMClient | None, snap_enabled: bool | None = None,
                snap_threshold: float | None = None) -> FusionResult:
     snap_enabled = SETTINGS.snap_enabled if snap_enabled is None else snap_enabled
@@ -393,28 +449,11 @@ async def fuse(ev: Evidence, llm: LLMClient | None, snap_enabled: bool | None = 
     reason = None
     if llm is not None and llm.configured and ev.network.slots:
         system, user = build_messages(ev)
-        budget = getattr(llm, "timeout_s", SETTINGS.llm_timeout_s)  # total, including the retry
         t = time.perf_counter()
-        for _attempt in range(2):  # one retry on malformed JSON
-            try:
-                remaining = budget - (time.perf_counter() - t)
-                if remaining <= 0.05:
-                    raise TimeoutError
-                raw = await asyncio.wait_for(llm.complete_json(system, user), timeout=remaining)
-                data = parse_llm_json(raw)
-                result = FusionResult(text=data["text"], unsure=data["unsure"], confidence=data["confidence"],
-                                      source=data["source"], llm_confidence=data["confidence"], raw=raw)
-                break
-            except TimeoutError:
-                reason = "llm_timeout"
-                break
-            except (ValueError, json.JSONDecodeError) as exc:
-                reason = f"bad_json: {exc}"
-                continue
-            except Exception as exc:  # network / provider errors -> fall back, never crash the turn
-                reason = f"llm_error: {type(exc).__name__}: {str(exc)[:120]}"
-                log.warning("fusion LLM failed: %s", reason)
-                break
+        data, raw, reason = await llm_decode(llm, system, user)
+        if data is not None:
+            result = FusionResult(text=data["text"], unsure=data["unsure"], confidence=data["confidence"],
+                                  source=data["source"], llm_confidence=data["confidence"], raw=raw)
         llm_ms = int((time.perf_counter() - t) * 1000)
     else:
         llm_ms = 0
