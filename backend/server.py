@@ -77,7 +77,10 @@ async def lifespan(app: FastAPI):
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-        await engine.stop()
+        try:
+            await asyncio.wait_for(engine.stop(), timeout=5)
+        except TimeoutError:
+            log.warning("engine did not stop within 5 s; exiting anyway")
 
 
 app = FastAPI(title="VoiceBridge backend", lifespan=lifespan)
@@ -147,9 +150,15 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
 
 def main() -> None:
+    import os
+
     import uvicorn
 
-    uvicorn.run("backend.server:app", host=SETTINGS.host, port=SETTINGS.port, log_level="info")
+    uvicorn.run("backend.server:app", host=SETTINGS.host, port=SETTINGS.port, log_level="info",
+                timeout_graceful_shutdown=3)
+    # Utterances are saved synchronously before this point. A worker thread blocked in a device
+    # driver must never keep the process (and the camera) alive after the server has stopped.
+    os._exit(0)
 
 
 if __name__ == "__main__":
