@@ -209,3 +209,39 @@ def test_vsr_length_bucket_padding_repeats_last_frame():
     y = LipReader.pad_to_bucket(x)
     assert y.shape[1] % BUCKET == 0 and y.shape[1] - 13 < BUCKET
     assert torch.equal(y[:, 13:], x[:, -1:].expand(-1, y.shape[1] - 13, -1, -1))
+
+
+# --- regressions from live testing (utterances 0074-0081) ---------------------------------------
+WAH = [Hypothesis("wah wah wah wah wah wah wah wah wah wah wah wah wah wah ya", -2.0, 0.84, 0.7)]
+
+
+def test_llm_substituting_a_bank_phrase_is_rejected():
+    """ASR heard the sentence; the LLM answered with an unrelated phrase-bank sentence."""
+    words = asr("One entrepreneur's take on self-awareness.", [0.9] * 5)
+    llm = FakeLLM({"text": "Platform one, towards Centrepoint.", "unsure": [], "confidence": 0.9, "source": "bank"})
+    res = run(decide(inputs(words, WAH), Profile(), llm, Layers(snap=False)))
+    assert res.fusion["fallback_reason"].startswith("unfaithful_llm")
+    assert "centrepoint" not in normalize(res.text)
+    assert "entrepreneur" in normalize(res.text)
+
+
+def test_looping_lip_output_is_not_trusted():
+    words = asr("One entrepreneur's take on self-awareness.", [0.9] * 5)
+    res = run(decide(inputs(words, WAH), Profile(), None, Layers(llm=False, snap=False)))
+    assert res.quality["lips_degenerate"] is True
+    assert res.weights["audio"] > 0.8
+    assert "wah" not in normalize(res.text)
+
+
+def test_phrase_bank_words_nobody_observed_are_unsure():
+    reply = "Platform three, next train in five minutes from Union."
+    llm = FakeLLM({"text": reply, "unsure": [], "confidence": 0.9, "source": "both"})
+    res = run(decide(inputs(asr("Platform 3 next train in 5 minutes"), HYPS), Profile(), llm, Layers(snap=False)))
+    words = res.text.split()
+    assert words.index("Union.") in res.unsure
+
+
+def test_stutter_filter_keeps_an_intended_double():
+    llm = FakeLLM({"text": "Seashells, seashells by the seashore.", "unsure": [], "confidence": 0.9, "source": "audio"})
+    res = run(decide(inputs(asr("Seashells, seashells by the seashore."), []), Profile(stutter_filter=True), llm))
+    assert res.text == "Seashells, seashells by the seashore."

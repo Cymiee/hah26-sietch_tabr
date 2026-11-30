@@ -34,7 +34,7 @@ from pathlib import Path
 
 from rapidfuzz import fuzz, process
 
-from backend.align import Network, align_words
+from backend.align import Network, align_words, word_sim
 from backend.config import SETTINGS
 from backend.textnorm import normalize, tokens
 
@@ -110,8 +110,10 @@ customer. Two imperfect recognisers observed it: speech recognition (audio) and 
 to reconstruct exactly the sentence the employee intended - not to answer the customer, not to improve the wording.
 
 Rules:
-1. Use only words supported by the evidence: the aligned word slots, the audio words, the lip-reading \
-hypotheses, the candidate phrases, or the domain vocabulary. Never add new content.
+1. Use only words that the audio or the lips actually observed (aligned slots, audio words, lip hypotheses). \
+Candidate phrases and the vocabulary are only for spelling and choosing between observed alternatives: never \
+output a candidate phrase unless the observations support most of its words. If the evidence is unclear, output \
+your best reading of what was observed and mark those words unsure; never substitute a different sentence.
 2. Never paraphrase. Keep the employee's own wording and word order; only choose between alternatives.
 3. Prefer readings that make sense as a reply to the customer's last question, if one is given.
 4. Each slot lists alternatives with vote shares p and their source (audio, lips or audio+lips). Votes already \
@@ -313,6 +315,25 @@ def parse_llm_json(raw: str) -> dict:
             "source": source if source in {"audio", "lips", "both", "bank"} else "both"}
 
 
+# An LLM reply is rejected if fewer than this share of its words were actually heard or seen.
+FAITHFUL_MIN = 0.6
+
+
+def faithfulness(text: str, ev: Evidence) -> float:
+    """Share of the reply's words that the audio or the lips observed (exactly or as a near-miss spelling).
+
+    Guards against the LLM replacing unclear speech with a plausible sentence from the phrase bank,
+    which happened in testing: ASR heard "one entrepreneur's take on self-awareness", the lip reader
+    produced "wah wah wah ...", and the LLM answered "Platform one, towards Centrepoint."
+    """
+    observed = [w for w in ev.network.support() if w]
+    out = [t for t in tokens(text) if t]
+    if not out:
+        return 0.0
+    hits = sum(1 for t in out if any(word_sim(t, w) >= 0.8 for w in observed))
+    return hits / len(out)
+
+
 def ground(text: str, ev: Evidence) -> tuple[list[str], list[float], list[int]]:
     """Per output word: provenance, evidence support (0-1) and indices of unsupported words."""
     support = ev.network.support()
@@ -334,8 +355,10 @@ def ground(text: str, ev: Evidence) -> tuple[list[str], list[float], list[int]]:
             prov.append("both" if srcs >= {"audio", "lips"} else next(iter(srcs)))
             conf.append(slot_conf.get(w, 0.5))
         elif w in phrase_toks or w in domain_tokens():
+            # known domain word, but nobody heard or saw it: not evidence, so it is held as unsure
             prov.append("bank")
-            conf.append(0.5)
+            conf.append(0.15)
+            unsupported.append(i)
         else:
             prov.append("none")
             conf.append(0.0)
@@ -452,6 +475,10 @@ async def fuse(ev: Evidence, llm: LLMClient | None, snap_enabled: bool | None = 
         system, user = build_messages(ev)
         t = time.perf_counter()
         data, raw, reason = await llm_decode(llm, system, user)
+        if data is not None and (faith := faithfulness(data["text"], ev)) < FAITHFUL_MIN:
+            reason = f"unfaithful_llm: only {faith:.0%} of words observed in {data['text']!r}"
+            log.warning("fusion: %s", reason)
+            data = None
         if data is not None:
             result = FusionResult(text=data["text"], unsure=data["unsure"], confidence=data["confidence"],
                                   source=data["source"], llm_confidence=data["confidence"], raw=raw)

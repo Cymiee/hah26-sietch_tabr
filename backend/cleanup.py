@@ -12,8 +12,9 @@ than hoped for.
 * ``collapse_repeats``  - stutter filter, OFF by default (employee's choice):
     "I I I want" -> "I want", "p-p-platform" -> "platform",
     "I want I want to go" -> "I want to go", fillers (um, uh, er) dropped.
-    Legitimate doubles such as "very very" or "that that" are kept when they
-    occur exactly twice; three or more repeats are collapsed.
+    A word said exactly twice is kept if it is a content word (4+ letters, e.g.
+    "seashells, seashells") or a known double ("very very", "that that"); short
+    words repeated ("I I want", "the the") and any 3+ repeats are collapsed.
 """
 
 from __future__ import annotations
@@ -143,7 +144,9 @@ def repeat_mask(words: list[Word]) -> list[bool]:
                 run = 2
                 while j + (run + 1) * n <= len(alive) and [toks[k] for k in alive[j + run * n : j + (run + 1) * n]] == a:
                     run += 1
-                if n == 1 and run == 2 and a[0] in LEGIT_DOUBLES:
+                # A single repeat of a whole content word ("seashells, seashells") or a known double ("very very")
+                # is usually intended; stutters repeat short words ("I I", "the the") or go on 3+ times.
+                if n == 1 and run == 2 and (a[0] in LEGIT_DOUBLES or len(a[0]) >= 4):
                     j += 2
                     continue
                 for k in alive[j + n : j + run * n]:

@@ -17,7 +17,7 @@ Lip quality
 Effective weights (documented, deliberately simple)::
 
     q_audio = asr_conf * s(snr_db; 8 dB, 3) * (0.5 + 0.5 * sync)     (0 if no words)
-    q_lips  = face_frac * (1 - tic_frac) * (0.4 + 0.6 * lip_conf)
+    q_lips  = face_frac * (1 - tic_frac) * (0.4 + 0.6 * lip_conf)    (x0.1 if the top hypothesis loops one word)
     w_audio = P_audio * q_audio / (P_audio * q_audio + P_lips * q_lips)
 
 where ``s`` is a logistic, ``sync = clip(av_sync / 0.4, 0, 1)`` (0.5 when not
@@ -28,6 +28,7 @@ The detected speaking ``mode`` (voiced / silent / noisy) is reported too.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -48,6 +49,7 @@ class Quality:
     lip_conf: float = 0.0
     lip_margin: float = 0.0
     mouth_activity: float = 0.0
+    lips_degenerate: bool = False
     mode: str = "voiced"
     w_audio: float = 0.5
     w_lips: float = 0.5
@@ -121,6 +123,12 @@ def active_span(faces: list[FaceFrame], margin_s: float = 0.3, fps: float = 25.0
     return max(0, int(active[0]) - pad), min(len(faces), int(active[-1]) + pad + 1)
 
 
+def degenerate(text: str) -> bool:
+    """A lip-reading failure mode: one word looping ("wah wah wah wah ..."). Such output is not evidence."""
+    toks = text.split()
+    return len(toks) >= 5 and Counter(toks).most_common(1)[0][1] / len(toks) >= 0.5
+
+
 def _logistic(x: float, mid: float, scale: float) -> float:
     return 1.0 / (1.0 + math.exp(-(x - mid) / scale))
 
@@ -151,6 +159,9 @@ def assess(words: list[Word], audio: np.ndarray, sr: int, faces: list[FaceFrame]
     sync = 0.5 if q.av_sync is None else min(1.0, max(0.0, q.av_sync / 0.4))
     q_audio = 0.0 if not words else q.asr_conf * _logistic(q.snr_db, 8.0, 3.0) * (0.5 + 0.5 * sync)
     q_lips = 0.0 if not hyps else q.face_frac * (1.0 - q.tic_frac) * (0.4 + 0.6 * q.lip_conf)
+    if hyps and degenerate(hyps[0].text):
+        q.lips_degenerate = True
+        q_lips *= 0.1
     p = profile_weights or {"audio": 0.6, "lips": 0.4}
     a, lw = p.get("audio", 0.6) * q_audio, p.get("lips", 0.4) * q_lips
     if a + lw <= 1e-9:

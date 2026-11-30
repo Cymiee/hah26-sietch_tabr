@@ -143,3 +143,8 @@ def test_clean_tracks_kept_indices_for_unsure_remapping():
 def test_tidy_sentence():
     assert tidy_sentence(", platform  three") == "Platform three"
     assert tidy_sentence("") == ""
+
+
+def test_double_content_word_is_kept():
+    kept, _ = collapse_repeats(words("seashells seashells by the seashore"))
+    assert texts(kept) == "seashells seashells by the seashore"
