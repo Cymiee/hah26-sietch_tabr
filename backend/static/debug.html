@@ -109,7 +109,8 @@ function connect() {
       $("face").textContent = m.face ? "yes" : "NO"; $("lvl").textContent = m.level ?? "–";
       $("sync").textContent = m.av_sync ?? "–";
     } else if (m.type === "customer") { $("customer").textContent = m.text; $("customer").style.color = "var(--fg)"; }
-    else if (m.type === "tic") { $("tics").innerHTML = `<div>${m.source} tic · severity ${m.severity} · ${(m.t1 - m.t0).toFixed(2)} s</div>` + $("tics").innerHTML; }
+    else if (m.type === "tic") { if (!$("tics").dataset.any) { $("tics").innerHTML = ""; $("tics").dataset.any = "1"; }
+      $("tics").innerHTML = `<div>${m.source} tic · severity ${m.severity} · ${(m.t1 - m.t0).toFixed(2)} s</div>` + $("tics").innerHTML; }
     else if (m.type === "sentence") showSentence(m);
     else if (m.type === "calib_prompt") $("calib").innerHTML = `${m.index}/${m.total}: <b>${m.text}</b><div class="meta">hold Space and read it aloud</div>`;
     else if (m.type === "calib_done") $("calib").innerHTML = `Done. weights audio ${m.weights.audio} / lips ${m.weights.lips}` + (m.audio_wer !== undefined ? `<div class="meta">WER audio ${m.audio_wer} · lips ${m.lips_wer}</div>` : "");

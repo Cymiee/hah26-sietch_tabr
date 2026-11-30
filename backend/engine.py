@@ -69,6 +69,7 @@ class Engine:
         self.vsr_error: str | None = None
 
         self._ptt_open = False
+        self._last_release = float("-inf")  # monotonic time of the last push-to-talk release
         self._last_pushed_t = 0.0
         self.pending: dict[int, Pending] = {}
         self.calib: calibration.Session | None = None
@@ -134,8 +135,17 @@ class Engine:
 
     def _on_face(self, face: FaceFrame) -> None:  # face thread
         for iv in self.tics.update(face):
-            self._emit_threadsafe({"type": "tic", "t0": round(iv.t0, 3), "t1": round(iv.t1, 3),
-                                   "severity": iv.severity, "source": iv.source})
+            # Only tics while the employee is talking matter (and are shown); head turns between
+            # turns - looking at the customer, the screen - are normal behaviour.
+            if self._in_ptt_window(iv.t0, iv.t1):
+                self._emit_threadsafe({"type": "tic", "t0": round(iv.t0, 3), "t1": round(iv.t1, 3),
+                                       "severity": iv.severity, "source": iv.source})
+
+    def _in_ptt_window(self, t0: float, t1: float, margin: float = 0.1) -> bool:
+        """Does [t0, t1] overlap the current or the last push-to-talk window?"""
+        start = self.recorder.t0 - margin
+        end = time.monotonic() if self._ptt_open else self._last_release + margin
+        return t1 >= start and t0 <= end
 
     def _on_employee_block(self, pcm: bytes, t: float) -> None:  # audio thread
         if self._ptt_open and t > self._last_pushed_t:
@@ -198,6 +208,7 @@ class Engine:
         if not self._ptt_open:
             return None
         self._ptt_open = False
+        self._last_release = time.monotonic()
         t_release = time.perf_counter()
         # ASR finalisation starts at once; cutting the clip (which waits for face tracking to reach
         # the release time) runs off the event loop in parallel.
