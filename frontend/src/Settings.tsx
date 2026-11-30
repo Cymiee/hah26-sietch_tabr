@@ -6,6 +6,7 @@ export type ToneMode = 'auto' | ToneId
 
 type Props = {
   open: boolean
+  inline?: boolean
   onClose: () => void
   voiceId: VoiceId
   setVoice: (v: VoiceId) => void
@@ -32,7 +33,7 @@ const Option = ({ on, onClick, children }: { on: boolean; onClick: () => void; c
 export function Settings(p: Props) {
   const sheet = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!p.open) return
+    if (!p.open || p.inline) return
     const away = (e: PointerEvent) => { if (!sheet.current?.contains(e.target as Node) && !(e.target as Element).closest('.settings-toggle')) p.onClose() }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onClose() }
     window.addEventListener('pointerdown', away)
@@ -41,7 +42,8 @@ export function Settings(p: Props) {
   }, [p.open, p])
 
   return (
-    <div ref={sheet} className={`sheet ${p.open ? 'is-open' : ''}`} role="dialog" aria-label="Settings" aria-hidden={!p.open}>
+    <div ref={sheet} className={`sheet ${p.inline ? 'is-inline' : ''} ${p.open ? 'is-open' : ''}`} role={p.inline ? 'region' : 'dialog'}
+      aria-label="Settings" aria-hidden={!p.open}>
       <div className="sheet-row">
         <span className="sheet-key">Talk</span>
         <span className="sheet-val">

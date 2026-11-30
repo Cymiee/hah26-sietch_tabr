@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Mic, Settings2, Square } from 'lucide-react'
+import { Mic, Square } from 'lucide-react'
 import { Bars } from './Bars'
 import { Camera } from './Camera'
 import { backendUrl, useRecognition } from './recognition'
@@ -37,7 +37,6 @@ export function App() {
   const [stutter, setStutter] = useState(false)
   const [sensitivity, setSensitivity] = useState(4)
   const [health, setHealth] = useState<Health | null>(null)
-  const [settings, setSettings] = useState(false)
   // Between release and the result: what was heard so far, and when processing started (0 = not processing).
   const [pending, setPending] = useState<{ text: string; since: number } | null>(null)
   const [, setTick] = useState(0)
@@ -117,7 +116,6 @@ export function App() {
     setPartial('')
     partialRef.current = ''
     setPending(null)
-    setSettings(false)
     setToneMenu(false)
     void player.enable().catch(() => undefined)
     void fetch('/api/tts/warm', { method: 'POST' }).catch(() => undefined)
@@ -215,7 +213,7 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><img className="logo" src="/equivox-logo.png" alt="Equivox" /></div>
+        <img className="logo" src="/equivox-logo.png" alt="Equivox" />
         <div className="systems" aria-label="System status">
           {connected
             ? systems.map((s) => <span key={s.label} className={s.ok ? '' : 'is-off'}><i className={`dot ${s.ok ? 'dot-on' : 'dot-warn'}`} />{s.label}</span>)
@@ -227,6 +225,14 @@ export function App() {
         <Camera src={camera && connected ? `${backendUrl}/video` : null} mouthSrc={connected ? `${backendUrl}/mouth` : null}
           live={live} connected={connected} />
 
+        <div className="side">
+          <Settings inline open onClose={() => undefined} voiceId={voiceId} setVoice={setVoice}
+            toneMode={toneMode} setToneMode={setToneMode} faceTone={faceTone}
+            stutter={stutter} setStutter={(v) => { setStutter(v); profile({ stutter_filter: v }) }}
+            sensitivity={sensitivity} setSensitivity={(v) => { setSensitivity(v); profile({ tic_sensitivity: v }) }}
+            camera={camera} setCamera={setCamera} canCalibrate={connected && calibration === null}
+            talkMode={talkMode} setTalkMode={setTalkMode}
+            onCalibrate={() => send({ type: 'calib_start' })} />
         <section className="glass" aria-label="Customer side">
           <div className="glass-sheen" aria-hidden="true" />
           <div className="asked">
@@ -305,6 +311,7 @@ export function App() {
             )}
           </div>
         </section>
+        </div>
       </main>
 
       <footer className="bar">
@@ -324,16 +331,6 @@ export function App() {
         {busy && <button type="button" className="icon" aria-label="Stop speaking" onClick={stop}><Square size={13} /></button>}
         <input className="type" aria-label="Type a sentence to speak" placeholder="or type it…" value={text} maxLength={textLimit}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) speakTyped() }} />
-        <span className="bar-meta">{voiceId === 'alba' ? 'Alba' : 'Rowan'} · {toneMode === 'auto' ? `tone from face (${faceTone})` : toneMode}</span>
-        <button type="button" className={`icon settings-toggle ${settings ? 'on' : ''}`} aria-label="Settings" aria-expanded={settings}
-          onClick={() => setSettings(!settings)}><Settings2 size={16} strokeWidth={1.6} /></button>
-        <Settings open={settings} onClose={() => setSettings(false)} voiceId={voiceId} setVoice={setVoice}
-          toneMode={toneMode} setToneMode={setToneMode} faceTone={faceTone}
-          stutter={stutter} setStutter={(v) => { setStutter(v); profile({ stutter_filter: v }) }}
-          sensitivity={sensitivity} setSensitivity={(v) => { setSensitivity(v); profile({ tic_sensitivity: v }) }}
-          camera={camera} setCamera={setCamera} canCalibrate={connected && calibration === null}
-          talkMode={talkMode} setTalkMode={setTalkMode}
-          onCalibrate={() => send({ type: 'calib_start' })} />
       </footer>
 
       <div className={`toast ${notice ? 'is-shown' : ''}`} role="status">{notice}</div>
