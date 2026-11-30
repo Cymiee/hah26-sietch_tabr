@@ -1,0 +1,20 @@
+{
+  "name": "default",
+  "lexicon": [
+    {
+      "word": "hey",
+      "mode": "tic_only"
+    }
+  ],
+  "stutter_filter": false,
+  "tic_sensitivity": 4.0,
+  "voice": "",
+  "tone": "professional",
+  "auto_speak_threshold": 0.7,
+  "weights": {
+    "audio": 0.6,
+    "lips": 0.4
+  },
+  "baseline": {},
+  "calibration": {}
+}

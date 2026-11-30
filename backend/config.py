@@ -15,7 +15,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
+# override=True: the project's .env wins over variables already in the environment. Editors (e.g. the VS Code
+# Python extension) copy .env into a terminal when it opens; a later edit of .env must not be shadowed by that
+# stale copy (this happened: CAMERA_INDEX=0 from an old .env selected the wrong camera).
+load_dotenv(ROOT / ".env", override=True)
 
 
 def _env(name: str, default: str = "") -> str:

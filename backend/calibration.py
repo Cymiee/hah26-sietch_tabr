@@ -70,14 +70,22 @@ class Session:
     def finish(self, profile: Profile) -> dict:
         refs = self.sentences[: len(self.audio_hyps)]
         audio_wer = sum(wer(r, h) for r, h in zip(refs, self.audio_hyps)) / max(1, len(refs))
-        lips_wer = sum(wer(r, h) for r, h in zip(refs, self.lip_hyps)) / max(1, len(refs))
-        acc_a, acc_l = max(0.05, 1 - audio_wer), max(0.05, 1 - lips_wer)
-        profile.weights = {"audio": round(acc_a / (acc_a + acc_l), 2), "lips": round(acc_l / (acc_a + acc_l), 2)}
-        profile.baseline = fit_baseline([t for t in self.face_tracks if t]).to_dict()
+        observed = [(r, h) for r, h in zip(refs, self.lip_hyps) if h]
+        lips_wer = sum(wer(r, h) for r, h in observed) / len(observed) if observed else None
+        # A pathway is only re-weighted if it was actually observed: no face in view (wrong camera,
+        # employee out of frame) says nothing about how readable their lips are.
+        if lips_wer is not None and len(observed) >= len(refs) / 2:
+            acc_a, acc_l = max(0.05, 1 - audio_wer), max(0.05, 1 - lips_wer)
+            profile.weights = {"audio": round(acc_a / (acc_a + acc_l), 2), "lips": round(acc_l / (acc_a + acc_l), 2)}
+        tracks = [t for t in self.face_tracks if t and sum(f.found for f in t) >= 10]
+        if tracks:
+            profile.baseline = fit_baseline(tracks).to_dict()
         profile.calibration = {
             "date": time.strftime("%Y-%m-%d %H:%M"),
             "sentences": len(refs),
+            "lip_clips_observed": len(observed),
             "audio_wer": round(audio_wer, 3),
-            "lips_wer": round(lips_wer, 3),
+            "lips_wer": None if lips_wer is None else round(lips_wer, 3),
         }
-        return {"audio_wer": round(audio_wer, 3), "lips_wer": round(lips_wer, 3)}
+        return {"audio_wer": round(audio_wer, 3), "lips_wer": None if lips_wer is None else round(lips_wer, 3),
+                "lip_clips_observed": len(observed)}

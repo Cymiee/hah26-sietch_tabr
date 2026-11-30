@@ -99,24 +99,39 @@ def _open_camera(index: int, width: int, height: int) -> cv2.VideoCapture:
 
 
 def find_camera(width: int, height: int, max_index: int = 4) -> int | None:
-    """First camera index that delivers real (non-black) frames.
+    """Pick the camera that sees a face; else the first one delivering real (non-black) frames.
 
-    On macOS an iPhone Continuity Camera can appear as device 0 and deliver black
-    frames while the built-in camera moves to index 1, so a fixed index is fragile.
+    Device order is not stable on macOS: an iPhone Continuity Camera can appear as device 0 (black
+    when idle, or pointing at the desk) and push the built-in camera to index 1, and OpenCV's order
+    differs from ffmpeg's. "The camera that sees the employee's face" is what we actually want.
     """
+    from backend.face import FaceTracker
+
+    first_live: int | None = None
     for idx in range(max_index):
         cap = _open_camera(idx, width, height)
         try:
             if not cap.isOpened():
                 continue
+            frames = []
             deadline = time.monotonic() + 1.5
-            while time.monotonic() < deadline:
+            while time.monotonic() < deadline and len(frames) < 8:
                 ok, frame = cap.read()
                 if ok and float(frame.mean()) > 1.0:
+                    frames.append(frame)
+            if not frames:
+                continue
+            if first_live is None:
+                first_live = idx
+            with FaceTracker() as tracker:
+                if any(tracker.process(f, i / 30).found for i, f in enumerate(frames)):
+                    log.info("camera %d sees a face", idx)
                     return idx
         finally:
             cap.release()
-    return None
+    if first_live is not None:
+        log.warning("no camera sees a face right now; using camera %d", first_live)
+    return first_live
 
 
 class Camera(threading.Thread):
