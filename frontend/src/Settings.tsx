@@ -45,8 +45,8 @@ export function Settings(p: Props) {
       <div className="sheet-row">
         <span className="sheet-key">Talk</span>
         <span className="sheet-val">
-          <Option on={p.talkMode === 'hold'} onClick={() => p.setTalkMode('hold')}>Hold to talk</Option>
-          <Option on={p.talkMode === 'tap'} onClick={() => p.setTalkMode('tap')}>Tap, then pause</Option>
+          <Option on={p.talkMode === 'hold'} onClick={() => p.setTalkMode('hold')}>Hold</Option>
+          <Option on={p.talkMode === 'tap'} onClick={() => p.setTalkMode('tap')}>Tap</Option>
         </span>
       </div>
       <div className="sheet-row">
