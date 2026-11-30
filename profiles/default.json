@@ -6,8 +6,8 @@
       "mode": "tic_only"
     }
   ],
-  "stutter_filter": false,
-  "tic_sensitivity": 4.0,
+  "stutter_filter": true,
+  "tic_sensitivity": 2.0,
   "voice": "",
   "tone": "professional",
   "auto_speak_threshold": 0.7,

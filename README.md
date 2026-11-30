@@ -159,7 +159,8 @@ third_party/chaplin   pinned git submodule (Auto-AVSR inference code)
 * **LRS3** dataset (training data of the lip-reading model; not redistributed here).
 * **MediaPipe** Face Landmarker (Google), Apache-2.0.
 * **AssemblyAI** streaming speech-to-text API.
-* **Google Gemini** (`gemini-3.5-flash-lite` via the OpenAI-compatible endpoint) as the fusion LLM; **TTS**: see `backend/tts.py`.
+* **Google Gemini**: `gemini-3.5-flash-lite` (OpenAI-compatible endpoint) as the fusion LLM, and `gemini-3.8-flash-lite-tts` streamed
+  as the fast voice (`backend/tts.py`, first audio ~0.7 s). **IndexTTS 2.5** on Modal as the expressive voice (`frontend/server/app.py`).
 * **jiwer** (WER), **RapidFuzz** (fuzzy matching and alignment), FastAPI, OpenCV, PyTorch, NumPy/SciPy.
 * The Dubai Metro phrase bank is a demo dataset written for this project; fares and timings in it are
   illustrative, not official RTA information.

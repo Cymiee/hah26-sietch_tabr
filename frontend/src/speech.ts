@@ -1,12 +1,19 @@
 import { createVoiceAnalyser } from './audioAnalysis'
+import { backendUrl } from './recognition'
 import type { VoiceId } from './voice'
 
-type SpeechState = { phase: 'idle' | 'synthesizing' | 'speaking'; error?: string; fallback?: boolean }
+export type Provider = 'indextts' | 'gemini' | 'browser'
+type SpeechState = { phase: 'idle' | 'synthesizing' | 'speaking'; provider?: Provider; fallback?: boolean }
 type SpeechJob = { text: string; voiceId: VoiceId; emotionVector: number[]; onStarted?: () => void }
 
-// If IndexTTS (Modal) fails or has not answered by then, speak with the browser's own voice instead,
-// so the counter is never left in silence (e.g. a cold GPU start or no Modal login on this machine).
-const TTS_DEADLINE_MS = 6000
+// Voices, in order of preference:
+//  1. IndexTTS 2.5 on Modal (frontend/server/app.py): expressive, uses the tone's emotion vector. Used once a
+//     warm-up call has succeeded; needs a Modal login.
+//  2. Gemini TTS streamed through the backend (backend/tts.py): plain delivery, first audio in ~0.7 s, played
+//     chunk by chunk as it arrives.
+//  3. The browser's own voice, so the counter is never left in silence.
+const INDEXTTS_DEADLINE_MS = 6000
+const STREAM_LEAD_S = 0.08 // small buffer before the first chunk plays, absorbs network jitter
 
 export class SpeechOutput {
   private state: SpeechState = { phase: 'idle' }
@@ -15,8 +22,9 @@ export class SpeechOutput {
   private context?: AudioContext
   private analyser?: AnalyserNode
   private abort?: AbortController
-  private source?: AudioBufferSourceNode
+  private sources: AudioBufferSourceNode[] = []
   private draining = false
+  private indexTTS: boolean | null = null // null = not probed yet
 
   getSnapshot = () => this.state
 
@@ -37,6 +45,15 @@ export class SpeechOutput {
       this.analyser.connect(this.context.destination)
     }
     if (this.context.state !== 'running') await this.context.resume()
+    if (this.indexTTS === null) this.probeIndexTTS()
+  }
+
+  /** One warm-up call decides whether the IndexTTS worker is reachable (it also warms its GPU). */
+  private probeIndexTTS() {
+    this.indexTTS = false
+    fetch('/api/tts/warm', { method: 'POST', signal: AbortSignal.timeout(30000) })
+      .then((r) => { this.indexTTS = r.ok })
+      .catch(() => { this.indexTTS = false })
   }
 
   readAnalyser = () => this.analyser
@@ -49,7 +66,7 @@ export class SpeechOutput {
   stop() {
     this.queue = []
     this.abort?.abort()
-    this.source?.stop()
+    this.stopSources()
     window.speechSynthesis?.cancel()
     this.update({ phase: 'idle' })
   }
@@ -61,18 +78,86 @@ export class SpeechOutput {
     this.analyser = undefined
   }
 
-  private async synthesize(job: SpeechJob, signal: AbortSignal): Promise<AudioBuffer> {
-    const { context } = this
-    if (!context || context.state !== 'running') throw new Error('Browser audio is not enabled yet.')
-    const deadline = AbortSignal.timeout(TTS_DEADLINE_MS)
+  private stopSources() {
+    for (const s of this.sources) { try { s.stop() } catch { /* already stopped */ } }
+    this.sources = []
+  }
+
+  private until(seconds: number, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const id = window.setTimeout(resolve, Math.max(0, seconds * 1000))
+      signal.addEventListener('abort', () => { window.clearTimeout(id); resolve() })
+    })
+  }
+
+  /** IndexTTS returns a complete WAV. */
+  private async playIndexTTS(job: SpeechJob, signal: AbortSignal): Promise<boolean> {
+    const { context, analyser } = this
+    if (!context || !analyser) return false
     const response = await fetch('/api/tts/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: job.text, voiceId: job.voiceId, emotionVector: job.emotionVector }),
-      signal: AbortSignal.any([signal, deadline]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(INDEXTTS_DEADLINE_MS)]),
     })
-    if (!response.ok) throw new Error('Voice service unavailable')
-    return context.decodeAudioData(await response.arrayBuffer())
+    if (!response.ok) return false
+    const buffer = await context.decodeAudioData(await response.arrayBuffer())
+    if (signal.aborted) return true
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    source.connect(analyser)
+    this.sources = [source]
+    source.start()
+    job.onStarted?.()
+    this.update({ phase: 'speaking', provider: 'indextts' })
+    await this.until(buffer.duration, signal)
+    return true
+  }
+
+  /** Gemini TTS: raw 16-bit PCM streamed from the backend; each chunk is scheduled the moment it arrives. */
+  private async playGeminiStream(job: SpeechJob, signal: AbortSignal): Promise<boolean> {
+    const { context, analyser } = this
+    if (!context || !analyser) return false
+    const response = await fetch(`${backendUrl}/tts/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: job.text, voice: job.voiceId }),
+      signal,
+    })
+    if (!response.ok || !response.body) return false
+    const rate = Number(response.headers.get('X-Sample-Rate')) || 24000
+    const reader = response.body.getReader()
+    let carry: Uint8Array | null = null
+    let at = 0
+    let started = false
+    this.sources = []
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done || signal.aborted) break
+      let bytes = value
+      if (carry) { const merged = new Uint8Array(carry.length + bytes.length); merged.set(carry); merged.set(bytes, carry.length); bytes = merged }
+      const even = bytes.length - (bytes.length % 2)
+      carry = even < bytes.length ? bytes.slice(even) : null
+      if (even === 0) continue
+      const pcm = new Int16Array(bytes.slice(0, even).buffer) // copy -> aligned buffer
+      const buffer = context.createBuffer(1, pcm.length, rate)
+      const channel = buffer.getChannelData(0)
+      for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(analyser)
+      at = Math.max(at, context.currentTime + (started ? 0.01 : STREAM_LEAD_S))
+      source.start(at)
+      at += buffer.duration
+      this.sources.push(source)
+      if (!started) {
+        started = true
+        window.setTimeout(() => job.onStarted?.(), STREAM_LEAD_S * 1000) // report when sound actually begins
+        this.update({ phase: 'speaking', provider: 'gemini' })
+      }
+    }
+    if (started) await this.until(at - context.currentTime, signal)
+    return started
   }
 
   private speakWithBrowser(job: SpeechJob, signal: AbortSignal): Promise<void> {
@@ -80,8 +165,7 @@ export class SpeechOutput {
       const synth = window.speechSynthesis
       if (!synth || signal.aborted) return resolve()
       const utterance = new SpeechSynthesisUtterance(job.text)
-      utterance.rate = 1.0
-      utterance.onstart = () => { job.onStarted?.(); this.update({ phase: 'speaking', fallback: true }) }
+      utterance.onstart = () => { job.onStarted?.(); this.update({ phase: 'speaking', provider: 'browser', fallback: true }) }
       utterance.onend = () => resolve()
       utterance.onerror = () => resolve()
       signal.addEventListener('abort', () => { synth.cancel(); resolve() })
@@ -97,32 +181,22 @@ export class SpeechOutput {
     this.draining = true
     const request = new AbortController()
     this.abort = request
+    let provider: Provider = 'browser'
     try {
       this.update({ phase: 'synthesizing' })
-      let buffer: AudioBuffer | null = null
-      try {
-        buffer = await this.synthesize(job, request.signal)
-      } catch {
-        if (request.signal.aborted) return
+      let played = false
+      if (this.indexTTS) {
+        played = await this.playIndexTTS(job, request.signal).catch(() => false)
+        if (played) provider = 'indextts'
       }
-      if (request.signal.aborted) return
-      if (!buffer || !this.context || !this.analyser) {
-        await this.speakWithBrowser(job, request.signal)
-      } else {
-        const source = this.context.createBufferSource()
-        source.buffer = buffer
-        source.connect(this.analyser)
-        this.source = source
-        const ended = new Promise<void>((resolve) => { source.onended = () => resolve() })
-        source.start()
-        job.onStarted?.()
-        this.update({ phase: 'speaking' })
-        await ended
+      if (!played && !request.signal.aborted) {
+        played = await this.playGeminiStream(job, request.signal).catch(() => false)
+        if (played) provider = 'gemini'
       }
-      if (!request.signal.aborted) this.update({ phase: 'idle', fallback: !buffer })
+      if (!played && !request.signal.aborted) await this.speakWithBrowser(job, request.signal)
+      if (!request.signal.aborted) this.update({ phase: 'idle', provider, fallback: provider === 'browser' })
     } finally {
-      this.source?.disconnect()
-      this.source = undefined
+      this.stopSources()
       this.abort = undefined
       this.draining = false
       void this.playNext()

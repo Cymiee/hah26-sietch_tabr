@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
 import logging
 from contextlib import asynccontextmanager
 
@@ -55,7 +56,11 @@ async def live_loop() -> None:
         await asyncio.sleep(period)
         ticks += 1
         if engine is not None and ticks % int(45 * SETTINGS.live_hz) == 1:
-            asyncio.create_task(engine.llm.keep_warm())  # keep the LLM TLS connection open
+            asyncio.create_task(engine.llm.keep_warm())  # keep the LLM and TTS TLS connections open
+            if importlib.util.find_spec("backend.tts") is not None:
+                from backend import tts
+
+                asyncio.create_task(tts.keep_warm())
         if clients and engine is not None:
             try:
                 await broadcast(engine.live())
