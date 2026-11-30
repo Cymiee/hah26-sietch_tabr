@@ -2,6 +2,33 @@
 
 Measured numbers only. Hardware: MacBook Pro, Apple M1 (8-core CPU, 8-core GPU), 8 GB RAM, macOS 27.2, no NVIDIA GPU.
 
+## 30 Nov, 16:35 (Dubai)
+
+### Speech recognition: live test (AssemblyAI)
+Synthesised speech (macOS `say`) streamed at real-time pace in 50 ms chunks through `StreamingSession`, then `ForceEndpoint`:
+- Server confirmed `model=assemblyai-stt-3-7-realtime-agent`, `mode=manual`, `voice_focus=near-field`.
+- Release -> final transcript: **204, 485, 276, 446, 218 ms** (5 utterances; budget 500 ms).
+- Transcripts exact, including keyterm "BurJuman": "Change at BurJuman for the Green Line, then get off at Burj Khalifa Dubai Mall."
+- Bugs found and fixed: a chunk shorter than 20 ms (file tail) made the server close the session (error 3007), so chunks
+  are now padded; the first word of later turns was time-stamped across the push-to-talk gap, so it is now clamped. Both have regression tests.
+
+### Fusion LLM: Gemini (free tier), real fusion prompt (~1,620 prompt tokens, ~35 output tokens)
+| Model | p50 | valid JSON | note |
+|---|---|---|---|
+| gemini-3.5-flash-lite | 762 ms | 5/5 | **chosen** |
+| gemini-flash-lite-latest | 768 ms | 5/5 | fallback 1 |
+| gemini-3.1-flash-lite | - | 2/5 | 503 "high demand" |
+| gemini-3.8-flash / flash-latest | - | 0/5 | 503 / timeouts |
+| gemini-2.5-flash-lite | - | 0/5 | 404 retired |
+- Prompt size barely matters (k=12 phrases: 839 ms on 2 samples vs 773 ms at k=25), so latency is mostly fixed overhead.
+- Free tier allows about 10 requests per minute per model (hit 429 at about 8 calls in a minute). Mitigations: fallback chain on 429/503
+  (quotas are per model), consensus fallback when everything fails, `--rpm` pacing in eval replay, LLM connection kept warm.
+- End-to-end `decide()` with real Gemini: ASR "Platform tree, next train in 5 minutes" + lip n-best -> **"Platform three, next train
+  in five minutes."** (provenance of "three" = lips, confidence 0.89, auto-spoken); fusion 0.9-1.1 s on cold connections.
+
+### Blockers
+- Camera frames still black (macOS camera permission for VS Code); lip reading on real clips is untested until this is fixed.
+
 ## 30 Nov, 16:20 (Dubai)
 
 ### Works

@@ -175,24 +175,41 @@ class StreamingSession:
         self._sent_ms = 0.0
         self._last_wall_end = None
 
-    def _to_wall(self, stream_ms: float) -> float | None:
-        seg = None
-        for s in self._segments:
-            if s.stream_ms <= stream_ms:
-                seg = s
+    def _locate(self, stream_ms: float) -> tuple[float | None, int]:
+        """Stream position -> (monotonic wall time, index of the sent-audio segment)."""
+        idx = -1
+        for i, seg in enumerate(self._segments):
+            if seg.stream_ms <= stream_ms:
+                idx = i
             else:
                 break
-        return None if seg is None else seg.wall_t + (stream_ms - seg.stream_ms) / 1000
+        if idx < 0:
+            return None, -1
+        seg = self._segments[idx]
+        return seg.wall_t + (stream_ms - seg.stream_ms) / 1000, idx
 
     def _words(self, raw_words: list[dict]) -> list[Word]:
-        return [Word(text=w.get("text", ""), start=self._to_wall(w.get("start", 0)), end=self._to_wall(w.get("end", 0)),
-                     confidence=float(w.get("confidence", 1.0))) for w in raw_words if w.get("text")]
+        out = []
+        for w in raw_words:
+            if not w.get("text"):
+                continue
+            start, s_idx = self._locate(float(w.get("start", 0)))
+            end, e_idx = self._locate(float(w.get("end", 0)))
+            # The first word of a turn can be stamped from the end of the previous turn, i.e. across a
+            # push-to-talk gap; clamp it to the start of the audio segment it actually ends in.
+            if end is not None and e_idx >= 0 and s_idx != e_idx:
+                start = self._segments[e_idx].wall_t
+            out.append(Word(text=w["text"], start=start, end=end, confidence=float(w.get("confidence", 1.0))))
+        return out
 
     # ------------------------------------------------------------------ audio in
     def push(self, pcm: bytes, wall_t: float) -> None:
         """Thread-safe: called from the sounddevice callback thread."""
-        if self._loop is None or not self.enabled:
+        if self._loop is None or not self.enabled or not pcm:
             return
+        min_bytes = int(self.sample_rate * 0.02) * 2  # the API closes the session on chunks < 20 ms
+        if len(pcm) < min_bytes:
+            pcm = pcm + b"\x00" * (min_bytes - len(pcm))
 
         def _put() -> None:
             if self._queue.full():

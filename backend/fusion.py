@@ -188,12 +188,15 @@ class LLMClient:
     """Async JSON-mode chat completion against the configured provider."""
 
     def __init__(self, provider: str | None = None, model: str | None = None, api_key: str | None = None,
-                 base_url: str | None = None, timeout_s: float | None = None) -> None:
+                 base_url: str | None = None, timeout_s: float | None = None,
+                 fallback_models: list[str] | None = None) -> None:
         self.provider = provider or SETTINGS.llm_provider
         self.model = model or SETTINGS.llm_model
         self.api_key = api_key if api_key is not None else SETTINGS.llm_api_key
         self.base_url = (base_url or SETTINGS.llm_base_url).rstrip("/")
         self.timeout_s = timeout_s or SETTINGS.llm_timeout_s
+        self.fallback_models = list(SETTINGS.llm_fallback_models) if fallback_models is None else list(fallback_models)
+        self.last_model: str | None = None
         self._http = None
         self._anthropic = None
 
@@ -209,23 +212,44 @@ class LLMClient:
             return await self._anthropic_call(system, user, max_tokens)
         return await self._openai_compat_call(system, user, max_tokens)
 
-    async def _openai_compat_call(self, system: str, user: str, max_tokens: int) -> str:
+    def _client(self):
         import httpx
 
         if self._http is None:
-            self._http = httpx.AsyncClient(timeout=self.timeout_s, http2=False)
-        body = {
-            "model": self.model,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": 0,
-            "max_tokens": max_tokens,
-            "response_format": {"type": "json_object"},
-        }
-        resp = await self._http.post(f"{self.base_url}/chat/completions", json=body,
-                                     headers={"Authorization": f"Bearer {self.api_key}"})
-        if resp.status_code != 200:
-            raise LLMError(f"{self.provider} HTTP {resp.status_code}: {resp.text[:200]}")
-        return resp.json()["choices"][0]["message"]["content"]
+            # long keep-alive: utterances at a counter are often > 5 s apart (httpx default expiry)
+            self._http = httpx.AsyncClient(timeout=self.timeout_s, limits=httpx.Limits(keepalive_expiry=120))
+        return self._http
+
+    async def keep_warm(self) -> None:
+        """Open / refresh the TLS connection without spending generation quota (model list request)."""
+        if not self.configured or self.provider != "openai_compat":
+            return
+        try:
+            await self._client().get(f"{self.base_url}/models", headers={"Authorization": f"Bearer {self.api_key}"})
+        except Exception as exc:
+            log.debug("LLM keep-warm failed: %s", exc)
+
+    async def _openai_compat_call(self, system: str, user: str, max_tokens: int) -> str:
+        models = [self.model, *self.fallback_models]
+        for i, model in enumerate(models):
+            body = {
+                "model": model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "temperature": 0,
+                "max_tokens": max_tokens,
+                "response_format": {"type": "json_object"},
+            }
+            resp = await self._client().post(f"{self.base_url}/chat/completions", json=body,
+                                         headers={"Authorization": f"Bearer {self.api_key}"})
+            if resp.status_code == 200:
+                self.last_model = model
+                return resp.json()["choices"][0]["message"]["content"]
+            # rate-limited or overloaded: move straight to the next model (quotas are per model)
+            if resp.status_code in (429, 503) and i + 1 < len(models):
+                log.info("LLM %s returned %d, trying %s", model, resp.status_code, models[i + 1])
+                continue
+            raise LLMError(f"{self.provider}/{model} HTTP {resp.status_code}: {resp.text[:200]}")
+        raise LLMError("no model available")
 
     async def _anthropic_call(self, system: str, user: str, max_tokens: int) -> str:
         import anthropic
@@ -241,6 +265,7 @@ class LLMClient:
         )
         if response.stop_reason == "refusal":
             raise LLMError("model declined the request")
+        self.last_model = self.model
         return next(b.text for b in response.content if b.type == "text")
 
     async def aclose(self) -> None:

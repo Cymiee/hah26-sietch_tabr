@@ -78,9 +78,10 @@ class Settings:
 
     # ---- fusion LLM ----------------------------------------------------------
     llm_provider: str = "openai_compat"
-    llm_base_url: str = "https://api.groq.com/openai/v1"
-    llm_model: str = "llama-3.3-70b-versatile"
+    llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    llm_model: str = "gemini-3.5-flash-lite"
     llm_api_key: str = ""
+    llm_fallback_models: tuple[str, ...] = ()  # same provider; tried on 429 / 503 (rate limit, overload)
     llm_timeout_s: float = 2.0
     llm_max_tokens: int = 160
 
@@ -111,9 +112,10 @@ class Settings:
             vsr_nbest=_env_int("VSR_NBEST", 5),
             assemblyai_api_key=_env("ASSEMBLYAI_API_KEY"),
             llm_provider=_env("LLM_PROVIDER", "openai_compat"),
-            llm_base_url=_env("LLM_BASE_URL", "https://api.groq.com/openai/v1"),
-            llm_model=_env("LLM_MODEL", "llama-3.3-70b-versatile"),
+            llm_base_url=_env("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai"),
+            llm_model=_env("LLM_MODEL", "gemini-3.5-flash-lite"),
             llm_api_key=_env("LLM_API_KEY"),
+            llm_fallback_models=tuple(m.strip() for m in _env("LLM_FALLBACK_MODELS").split(",") if m.strip()),
             llm_timeout_s=_env_float("LLM_TIMEOUT_S", 2.0),
             auto_speak_threshold=_env_float("AUTO_SPEAK_THRESHOLD", 0.7),
             snap_enabled=_env_bool("SNAP_ENABLED", True),

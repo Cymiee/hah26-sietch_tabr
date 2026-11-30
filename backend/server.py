@@ -49,8 +49,12 @@ def emit(msg: dict) -> None:
 
 async def live_loop() -> None:
     period = 1.0 / SETTINGS.live_hz
+    ticks = 0
     while True:
         await asyncio.sleep(period)
+        ticks += 1
+        if engine is not None and ticks % int(45 * SETTINGS.live_hz) == 1:
+            asyncio.create_task(engine.llm.keep_warm())  # keep the LLM TLS connection open
         if clients and engine is not None:
             try:
                 await broadcast(engine.live())

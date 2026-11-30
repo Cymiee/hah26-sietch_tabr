@@ -56,7 +56,7 @@ def candidate(spec: str) -> LLMClient:
     if not key and kind == SETTINGS.llm_provider and (not base or base == SETTINGS.llm_base_url):
         key = SETTINGS.llm_api_key
     return LLMClient(provider=kind, model=model, api_key=key, base_url=base or "https://api.anthropic.com",
-                     timeout_s=10.0)
+                     timeout_s=10.0, fallback_models=[])
 
 
 async def bench(client: LLMClient, label: str, runs: int) -> dict:
@@ -75,7 +75,8 @@ async def bench(client: LLMClient, label: str, runs: int) -> dict:
     row = {
         "time": time.strftime("%Y-%m-%d %H:%M:%S"), "candidate": label, "runs": runs, "valid_json": valid,
         "p50_ms": round(statistics.median(times)) if times else None,
-        "p90_ms": round(sorted(times)[int(0.9 * (len(times) - 1))]) if times else None,
+        "p90_ms": round(statistics.quantiles(times, n=10, method="inclusive")[-1]) if len(times) > 1 else
+        (round(times[0]) if times else None),
         "prompt_chars": len(system) + len(user), "example": texts[0] if texts else None,
         "errors": errors[:2],
     }

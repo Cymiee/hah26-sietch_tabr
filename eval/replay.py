@@ -117,6 +117,7 @@ async def main() -> None:
     ap.add_argument("--rerun-vsr", action="store_true")
     ap.add_argument("--no-llm", action="store_true")
     ap.add_argument("--out", type=Path, default=SETTINGS.results_dir)
+    ap.add_argument("--rpm", type=float, default=0, help="max LLM requests per minute (free-tier pacing); 0 = no limit")
     args = ap.parse_args()
 
     reader = None
@@ -140,6 +141,8 @@ async def main() -> None:
         profile = profile_from(meta)
         domain = "in" if normalize(ref) in bank else "open"
         for lay in layers:
+            if args.rpm and lay.llm and lay.audio and lay.lips and llm is not None and llm.configured:
+                await asyncio.sleep(60.0 / args.rpm)
             res = await decide(inp, profile, llm, lay)
             ref_counts = Counter(tokens(ref))
             wrongly_deleted = sum((Counter(res.deleted) & ref_counts).values())
