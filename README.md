@@ -87,6 +87,18 @@ No model was trained or fine-tuned. All adaptation is calibration (weights, base
 
 ---
 
+## Feasibility and potential impact
+
+EquiVox combines an ordinary laptop, webcam and microphone with pretrained models and hosted APIs. The prototype was run on a MacBook Pro with an Apple M1 and 8 GB of RAM; no dedicated NVIDIA GPU was used. The visual encoder runs locally on the Apple GPU, while the speech-recognition, language-model and speech-output services use configured online providers. See [Setup](#setup) for the required software and credentials.
+
+In 33 recorded live turns, median release-to-first-audio latency was **2.0 seconds for 16 short sentences** and **3.5 seconds for 17 longer sentences**. The audio pathway achieved **95.5% word accuracy** on ten in-domain sentences from one speaker with typical speech in a quiet room. See [Evaluation](#evaluation) and [PROGRESS.md](PROGRESS.md) for the measurements and test conditions.
+
+Potential settings include metro information desks, banks, public service counters, reception, hospitality, and customer support. EquiVox supports communication in these settings and expands the tools available to qualified candidates with speech impairments.
+
+Globally, clerical support, service and sales occupations accounted for **20.6% of employment in 2023**, according to the ILO. Applying that share to the ILO's estimate of 3.48 billion employed people gives **approximately 717 million existing roles** across these broad occupational groups. Sources: [ILO occupation shares](https://www.ilo.org/sites/default/files/2025-05/WESOUpdate_May2025_1.pdf#page=9) and [ILO employment estimate](https://www.ilo.org/sites/default/files/wcmsp5/groups/public/%40dgreports/%40inst/documents/publication/wcms_908142.pdf#page=86).
+
+---
+
 ## Evaluation
 
 Run on recorded clips (`utterances/`, captured through the app with consent and never committed). `eval/replay.py`
