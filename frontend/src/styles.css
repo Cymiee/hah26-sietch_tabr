@@ -151,10 +151,6 @@ kbd { font: 500 9.5px/1 var(--mono); padding: 2px 5px; border-radius: 2px; borde
 .tone-menu button { text-align: left; padding: 7px 10px; border-radius: 2px; font-family: var(--display); font-weight: 500; font-size: 22px; letter-spacing: 0.02em; color: var(--muted); }
 .tone-menu button:hover { background: rgba(236, 232, 222, 0.05); color: var(--text); }
 .tone-menu button.on { color: var(--green); }
-.review { color: var(--amber); }
-.review button { margin-left: 14px; color: var(--text); border-bottom: 1px solid var(--line-strong); padding-bottom: 1px; transition: border-color 0.3s var(--ease); }
-.review button:hover { border-bottom-color: var(--green); }
-.review kbd { margin-left: 4px; }
 .progress { margin-top: 22px; height: 1px; background: var(--line-strong); }
 .progress span { display: block; height: 100%; background: var(--green); transition: width 0.7s var(--ease); }
 

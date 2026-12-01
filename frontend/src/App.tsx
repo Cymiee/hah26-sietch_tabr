@@ -98,7 +98,8 @@ export function App() {
       setPartial('')
       if (!event.text.trim()) { flash('Nothing heard, try again'); return }
       setSentence(event)
-      if (event.auto_speak && event.text.length <= textLimit) say(event.text, event.id, event.emotion)
+      // Always spoken straight away: no confirmation step. Unsure words are still highlighted on the board.
+      if (event.text.length <= textLimit) say(event.text, event.id, event.emotion)
     }
   })
   sendRef.current = send
@@ -163,18 +164,6 @@ export function App() {
   const pendingFor = pending ? performance.now() - pending.since : 0
   const stage = pendingFor < 450 ? 'Hearing' : pendingFor < 1100 ? 'Reading your lips' : 'Choosing the words'
 
-  const held = Boolean(sentence && !sentence.auto_speak)
-  function confirm() {
-    if (!sentence || busy) return
-    send({ type: 'confirm', id: sentence.id })
-    say(sentence.text, sentence.id, sentence.emotion)
-    setSentence({ ...sentence, auto_speak: true })
-  }
-  function retry() {
-    if (!sentence) return
-    send({ type: 'retry', id: sentence.id })
-    setSentence(null)
-  }
   function speakTyped() {
     const message = text.trim()
     if (!message || message.length > textLimit || busy) return
@@ -188,8 +177,6 @@ export function App() {
     function keydown(event: KeyboardEvent) {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
       if (event.code === 'Space' && !event.repeat && !(event.target instanceof HTMLButtonElement)) { event.preventDefault(); if (talkMode === 'tap') toggle(); else begin() }
-      else if (event.key === 'Enter' && held) { event.preventDefault(); confirm() }
-      else if ((event.key === 'r' || event.key === 'R') && held) retry()
       else if (event.key === 'Escape' && busy) stop()
     }
     function keyup(event: KeyboardEvent) { if (talkMode === 'hold' && event.code === 'Space' && down.current) { event.preventDefault(); end() } }
@@ -287,13 +274,7 @@ export function App() {
                   {sentence.deleted.length > 0 && <del title="Removed as tic words">{sentence.deleted.join(' ')}</del>}
                 </p>
                 <div className="byline">
-                  {held ? (
-                    <span className="review">
-                      Not sure about this one. <button type="button" onClick={confirm}>Speak it <kbd>↵</kbd></button>
-                      <button type="button" onClick={retry}>Say again <kbd>R</kbd></button>
-                    </span>
-                  ) : (
-                    <>
+                  <>
                       <span>{speaking ? 'speaking' : playback.phase === 'synthesizing' ? 'finding the voice' : 'said'}</span>
                       <span className="tone-anchor">
                         <button type="button" className="tone-word" onClick={() => setToneMenu(!toneMenu)} aria-expanded={toneMenu}>
@@ -312,7 +293,6 @@ export function App() {
                       {sentence.timings?.total_backend !== undefined && <span className="faint">· {(sentence.timings.total_backend / 1000).toFixed(1)} s</span>}
                       {playback.fallback && <span className="faint">· browser voice</span>}
                     </>
-                  )}
                 </div>
               </div>
             ) : (

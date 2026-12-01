@@ -18,7 +18,7 @@ python -m backend.mock_server          # ws://localhost:8000/ws   (debug page: h
 ```
 
 Every push-to-talk returns the next scenario: normal → silent mouthing → crowd noise → tic word →
-stutter filter → low confidence (held for confirmation). The backend debug page at `/debug` is a working
+stutter filter → low confidence (unsure words highlighted). The backend debug page at `/debug` is a working
 reference client: it does push-to-talk, browser TTS and `audio_started`, so read its ~100 lines of JS
 (`backend/static/debug.html`) first.
 
@@ -74,9 +74,9 @@ All messages are JSON objects with a `type`. Ignore unknown fields and unknown t
  "timings":{"asr":420,"vsr":780,"llm":610,"fusion":625,"total_backend":1650},
  "weights":{"audio":0.6,"lips":0.4},"mode":"voiced","provenance":["both","lips","both","both","both","both","both"]}
 ```
-* `auto_speak: true` → speak `text` immediately and show it on the customer window.
-* `auto_speak: false` → **don't speak yet.** Show it to the employee only, with unsure words highlighted;
-  Enter / a button sends `confirm` and then speaks it, R / a button sends `retry`.
+* The Equivox frontend speaks every sentence immediately, with no confirmation step (a confirmation step slowed
+  down the conversation). `auto_speak` (confidence ≥ 0.7) is still reported, and `unsure` words are highlighted.
+  The backend still accepts `confirm` / `retry` for clients that want a review step.
 * `unsure`: indices into `text.split(" ")` → highlight those words (employee panel only).
 * `deleted`: tic words that were removed → show struck through after the sentence (employee panel only;
   never on the customer window).

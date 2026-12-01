@@ -24,7 +24,7 @@ At a metro counter, a customer needs an answer about a fare, a platform or a tra
 
 **Audio and lip reading contribute separate evidence for each word.** EquiVox adjusts their relative weight using the quality of the current signals and the employee’s calibrated profile. It can use visual evidence for a silently mouthed reply and use the customer’s question to help resolve terms such as station names and platform numbers.
 
-**The employee controls the reply.** The interface shows the reconstructed text and gives the employee a chance to confirm or retry when a turn is held for review. The employee can select a voice and tone, configure disfluency filters or type a reply directly.
+**The employee controls the reply.** Every sentence is spoken straight away, with no confirmation step to slow the conversation, and words the system is unsure of are highlighted on screen. The employee can select a voice and tone, configure disfluency filters or type a reply directly.
 
 ## Architecture
 
@@ -45,7 +45,7 @@ flowchart LR
 ```
 
 - **Capture and recognition.** Face tracking runs while the employee speaks or mouths words. With AssemblyAI streaming, audio is sent during capture and finalized at button release. The backend runs audio finalization and visual decoding concurrently. [Capture and recognition engine](backend/engine.py)
-- **Fusion and review.** A word confusion network aligns the audio transcript and up to five lip-reading hypotheses. Signal quality and profile weights score the alternatives. The language model receives those alternatives, the latest customer question when available and relevant phrases. Word consensus provides a second decoding route. Evidence checks, configurable cleanup and a confidence threshold govern whether the sentence is spoken or held for confirmation. [Pipeline](backend/pipeline.py) · [Fusion](backend/fusion.py) · [Signal quality](backend/quality.py)
+- **Fusion and review.** A word confusion network aligns the audio transcript and up to five lip-reading hypotheses. Signal quality and profile weights score the alternatives. The language model receives those alternatives, the latest customer question when available and relevant phrases. Word consensus provides a second decoding route. Evidence checks stop the language model from replacing the sentence, configurable cleanup removes tic words, and unsupported words are marked as unsure and highlighted before the sentence is spoken. [Pipeline](backend/pipeline.py) · [Fusion](backend/fusion.py) · [Signal quality](backend/quality.py)
 - **Output and instrumentation.** A WebSocket carries live microphone and camera weights, transcripts, movement events and review actions. The browser sends an event when audio starts so the backend can measure the complete turn. Camera frames and face analysis run on the workstation. The backend stores captured turns locally and sends audio or text to the configured providers for their respective processing steps. [Browser workstation](frontend/src/App.tsx) · [Frontend integration](docs/FRONTEND.md)
 
 ## AI and data
@@ -133,7 +133,7 @@ Use the device list to set `CAMERA_NAME`, `EMPLOYEE_MIC` and `CUSTOMER_MIC` in `
 1. **Set the scene.** At a Dubai Metro counter, the customer asks which platform to use.
 2. **Speak a reply.** Hold Space, say “Platform three, next train in five minutes,” and release. Follow the transcript through to caption and playback.
 3. **Try visual input.** With your face in view, hold Space and silently mouth a short reply. Release and watch the audio and lip-reading weights.
-4. **Show employee control.** On a turn held for review, choose **Speak it** or **Say again**. Use the voice and tone settings to demonstrate control over playback.
+4. **Show employee control.** Use the voice and tone settings (or the tone word under the caption) to demonstrate control over playback.
 
 The [final pitch deck](pitch/EQUIVOX_FINAL.pdf) is in the submission’s `/pitch` directory.
 
