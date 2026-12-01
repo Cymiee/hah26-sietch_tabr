@@ -26,7 +26,8 @@ LOCAL_ORIGINS = r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
 
 
 def configure(app: FastAPI) -> None:
-    app.add_middleware(CORSMiddleware, allow_origin_regex=LOCAL_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(CORSMiddleware, allow_origin_regex=LOCAL_ORIGINS, allow_methods=["*"], allow_headers=["*"],
+                       expose_headers=["X-Sample-Rate", "X-TTS-Source"])
 
     if importlib.util.find_spec("backend.tts") is not None:
         try:

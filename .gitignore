@@ -39,3 +39,6 @@ eval/results/latency.jsonl
 # frontend build artefacts
 node_modules/
 frontend/dist/
+
+# generated speech cache (backend/tts.py)
+cache/

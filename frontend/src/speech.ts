@@ -19,6 +19,20 @@ const TTS_RATE = 24000
 const START_BUFFER_S = 0.25 // audio collected before playback starts (absorbs network jitter)
 const BLOCK_S = 0.2 // later audio is scheduled in blocks of at least this length
 
+/** The most natural English voice the browser has: neural/premium/enhanced voices first, then Chrome's Google
+ *  voices, then good macOS defaults. The plain system default is the robotic-sounding last resort. */
+function bestBrowserVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+  const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en'))
+  const rank = (v: SpeechSynthesisVoice) => {
+    const name = v.name.toLowerCase()
+    if (/natural|neural|premium|enhanced|siri/.test(name)) return 0
+    if (name.startsWith('google') && /uk english|us english/.test(name)) return 1
+    if (/samantha|serena|daniel|karen|moira|tessa|ava|zoe/.test(name)) return 2
+    return 3
+  }
+  return english.sort((a, b) => rank(a) - rank(b))[0]
+}
+
 export class SpeechOutput {
   private state: SpeechState = { phase: 'idle' }
   private listeners = new Set<() => void>()
@@ -50,6 +64,7 @@ export class SpeechOutput {
     }
     if (this.context.state !== 'running') await this.context.resume()
     if (this.indexTTS === null) this.probeIndexTTS()
+    window.speechSynthesis?.getVoices() // Chrome loads the voice list lazily; ask early so the fallback can choose
   }
 
   /** One warm-up call decides whether the IndexTTS worker is reachable (it also warms its GPU). */
@@ -181,6 +196,8 @@ export class SpeechOutput {
       const synth = window.speechSynthesis
       if (!synth || signal.aborted) return resolve()
       const utterance = new SpeechSynthesisUtterance(job.text)
+      const voice = bestBrowserVoice(synth.getVoices())
+      if (voice) { utterance.voice = voice; utterance.lang = voice.lang }
       utterance.onstart = () => { job.onStarted?.(); this.update({ phase: 'speaking', provider: 'browser', fallback: true }) }
       utterance.onend = () => resolve()
       utterance.onerror = () => resolve()
