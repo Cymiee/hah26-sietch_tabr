@@ -1,5 +1,6 @@
 import { createVoiceAnalyser } from './audioAnalysis'
 import { backendUrl } from './recognition'
+import { indexTTSVoices, voices } from './voice'
 import type { VoiceId } from './voice'
 
 export type Provider = 'indextts' | 'gemini' | 'browser'
@@ -19,13 +20,19 @@ const TTS_RATE = 24000
 const START_BUFFER_S = 0.25 // audio collected before playback starts (absorbs network jitter)
 const BLOCK_S = 0.2 // later audio is scheduled in blocks of at least this length
 
-/** The most natural English voice the browser has: neural/premium/enhanced voices first, then Chrome's Google
- *  voices, then good macOS defaults. The plain system default is the robotic-sounding last resort. */
-function bestBrowserVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
-  const english = voices.filter((v) => v.lang.toLowerCase().startsWith('en'))
+/** A system voice for the chosen output voice: its listed look-alikes first (premium / enhanced versions of the same
+ *  name preferred), else the most natural English voice installed. The plain default is the robotic last resort. */
+function browserVoiceFor(voiceId: VoiceId, all: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+  const english = all.filter((v) => v.lang.toLowerCase().startsWith('en'))
+  const quality = (v: SpeechSynthesisVoice) => (/natural|neural|premium|enhanced|siri/i.test(v.name) ? 0 : 1)
+  const wanted = voices.find((v) => v.id === voiceId)?.browser ?? []
+  for (const name of wanted) {
+    const match = english.filter((v) => v.name.toLowerCase().startsWith(name.toLowerCase())).sort((a, b) => quality(a) - quality(b))
+    if (match.length) return match[0]
+  }
   const rank = (v: SpeechSynthesisVoice) => {
     const name = v.name.toLowerCase()
-    if (/natural|neural|premium|enhanced|siri/.test(name)) return 0
+    if (quality(v) === 0) return 0
     if (name.startsWith('google') && /uk english|us english/.test(name)) return 1
     if (/samantha|serena|daniel|karen|moira|tessa|ava|zoe/.test(name)) return 2
     return 3
@@ -196,8 +203,9 @@ export class SpeechOutput {
       const synth = window.speechSynthesis
       if (!synth || signal.aborted) return resolve()
       const utterance = new SpeechSynthesisUtterance(job.text)
-      const voice = bestBrowserVoice(synth.getVoices())
+      const voice = browserVoiceFor(job.voiceId, synth.getVoices())
       if (voice) { utterance.voice = voice; utterance.lang = voice.lang }
+      utterance.pitch = voices.find((v) => v.id === job.voiceId)?.pitch ?? 1 // keeps voices distinct if they share one
       utterance.onstart = () => { job.onStarted?.(); this.update({ phase: 'speaking', provider: 'browser', fallback: true }) }
       utterance.onend = () => resolve()
       utterance.onerror = () => resolve()
@@ -218,7 +226,7 @@ export class SpeechOutput {
     try {
       this.update({ phase: 'synthesizing' })
       let played = false
-      if (this.indexTTS) {
+      if (this.indexTTS && indexTTSVoices.has(job.voiceId)) {
         played = await this.playIndexTTS(job, request.signal).catch(() => false)
         if (played) provider = 'indextts'
       }

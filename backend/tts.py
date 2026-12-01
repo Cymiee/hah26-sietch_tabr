@@ -1,6 +1,6 @@
 """Streaming text-to-speech with Gemini TTS voices, mounted by the server at /tts.
 
-    POST /tts/stream   {"text": "...", "voice": "alba" | "rowan", "tone": "neutral" | "warm" | ...}
+    POST /tts/stream   {"text": "...", "voice": "alba" | "rowan" | "sana" | "idris" | "mira", "tone": "neutral" | ...}
     ->  raw PCM, signed 16-bit little-endian, mono, 24 kHz, streamed as it is generated
 
 Routes, tried in order (each "provider:model"; override with TTS_MODELS):
@@ -68,7 +68,13 @@ TONES = {  # delivery instruction per tone (OpenRouter route only)
     "urgent": "Speak with urgency: quickly, clearly and alert.",
 }
 _OPENROUTER_SPEECH = "https://openrouter.ai/api/v1/audio/speech"
-VOICES = {"alba": os.environ.get("TTS_VOICE_ALBA", "Kore"), "rowan": os.environ.get("TTS_VOICE_ROWAN", "Charon")}
+VOICES = {  # frontend voice id -> Gemini prebuilt voice (frontend/src/voice.ts)
+    "alba": os.environ.get("TTS_VOICE_ALBA", "Kore"),
+    "rowan": os.environ.get("TTS_VOICE_ROWAN", "Charon"),
+    "sana": os.environ.get("TTS_VOICE_SANA", "Sulafat"),
+    "idris": os.environ.get("TTS_VOICE_IDRIS", "Achird"),
+    "mira": os.environ.get("TTS_VOICE_MIRA", "Aoede"),
+}
 SAMPLE_RATE = 24_000
 CACHE_DIR = ROOT / "cache" / "tts"
 _URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent"

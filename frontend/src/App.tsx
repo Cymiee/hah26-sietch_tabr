@@ -8,7 +8,7 @@ import { Settings } from './Settings'
 import type { ToneMode } from './Settings'
 import { SpeechOutput } from './speech'
 import { SplitFlap } from './SplitFlap'
-import { textLimit, toneAdverb, tones, toneVector } from './voice'
+import { textLimit, toneAdverb, tones, toneVector, voices } from './voice'
 import type { Emotion, ToneId, VoiceId } from './voice'
 
 type TalkMode = 'hold' | 'tap'
@@ -23,7 +23,11 @@ type Calibration = { index: number; total: number; text: string } | { done: true
 export function App() {
   const [player] = useState(() => new SpeechOutput())
   const playback = useSyncExternalStore(player.subscribe, player.getSnapshot)
-  const [voiceId, setVoice] = useState<VoiceId>('alba')
+  const [voiceId, setVoiceState] = useState<VoiceId>(() => {
+    const saved = localStorage.getItem('equivox.voice')
+    return voices.some((v) => v.id === saved) ? (saved as VoiceId) : 'alba'
+  })
+  const setVoice = (v: VoiceId) => { setVoiceState(v); localStorage.setItem('equivox.voice', v) }
   const [toneMode, setToneMode] = useState<ToneMode>('auto')
   const [text, setText] = useState('')
   const [sentence, setSentence] = useState<Sentence | null>(null)

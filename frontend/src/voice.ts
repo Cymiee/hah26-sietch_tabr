@@ -1,10 +1,17 @@
 // IndexTTS emotion vector order (8 values in 0..1).
 export const emotions = ['Happy', 'Angry', 'Sad', 'Afraid', 'Disgusted', 'Melancholic', 'Surprised', 'Calm'] as const
 
+// Output voices. Each is a Gemini TTS voice (backend/tts.py VOICES); alba and rowan also have IndexTTS reference
+// recordings (frontend/server/app.py). `browser` lists similar system voices for the offline fallback, best first.
 export const voices = [
-  { id: 'alba', name: 'Alba' },
-  { id: 'rowan', name: 'Rowan' },
+  { id: 'alba', name: 'Alba', gemini: 'Kore', browser: ['Google UK English Female', 'Serena', 'Kate', 'Samantha'], pitch: 1 },
+  { id: 'rowan', name: 'Rowan', gemini: 'Charon', browser: ['Google UK English Male', 'Daniel', 'Arthur', 'Oliver'], pitch: 0.9 },
+  { id: 'sana', name: 'Sana', gemini: 'Sulafat', browser: ['Google US English', 'Samantha', 'Ava', 'Allison', 'Susan'], pitch: 1.05 },
+  { id: 'idris', name: 'Idris', gemini: 'Achird', browser: ['Rishi', 'Aaron', 'Alex', 'Tom', 'Evan', 'Fred'], pitch: 0.95 },
+  { id: 'mira', name: 'Mira', gemini: 'Aoede', browser: ['Karen', 'Moira', 'Tessa', 'Zoe', 'Catherine'], pitch: 1.1 },
 ] as const
+
+export const indexTTSVoices: ReadonlySet<string> = new Set(['alba', 'rowan'])
 
 export type VoiceId = (typeof voices)[number]['id']
 
