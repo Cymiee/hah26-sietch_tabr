@@ -66,7 +66,8 @@ class Settings:
     customer_mic: str = ""  # "" = disabled unless set
     sample_rate: int = 16_000  # AssemblyAI pcm_s16le at 16 kHz
     audio_block_ms: int = 50  # AssemblyAI accepts 50-1000 ms chunks
-    max_utterance_s: float = 8.0
+    max_utterance_s: float = 120.0  # safety cap only: a turn lasts until push-to-talk ends
+    lip_max_s: float = 15.0  # longer turns are voice-only (raw video for lip reading is kept for ~24 s)
     video_fps: float = 25.0  # Auto-AVSR / LRS3 models are trained on 25 fps video
 
     # ---- lip reading (Auto-AVSR VSR via Chaplin) ----------------------------
@@ -123,7 +124,8 @@ class Settings:
             camera_height=_env_int("CAMERA_HEIGHT", 480),
             employee_mic=_env("EMPLOYEE_MIC"),
             customer_mic=_env("CUSTOMER_MIC"),
-            max_utterance_s=_env_float("MAX_UTTERANCE_S", 8.0),
+            max_utterance_s=_env_float("MAX_UTTERANCE_S", cls.max_utterance_s),
+            lip_max_s=_env_float("LIP_MAX_S", cls.lip_max_s),
             vsr_device=_env("VSR_DEVICE", "auto"),
             vsr_beam_size=_env_int("VSR_BEAM_SIZE", 5),
             vsr_nbest=_env_int("VSR_NBEST", 5),

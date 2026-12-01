@@ -219,7 +219,7 @@ async def _open_stream(text: str, voice: str, tone: str = "neutral"):
 
 
 class SpeakRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=480)
+    text: str = Field(min_length=1, max_length=2000)
     voice: str = "alba"
     tone: str = "neutral"
 

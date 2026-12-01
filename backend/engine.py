@@ -292,6 +292,8 @@ class Engine:
             t = time.perf_counter()
             if self.lip_reader is None:
                 return [], 0, self.vsr_error or "not loaded"
+            if not utt.frames:
+                return [], 0, f"turn longer than {SETTINGS.lip_max_s:.0f} s: voice only"
             if sum(f.found for f in utt.faces) < 10:
                 return [], 0, "no face"
             a, b = active_span(utt.faces)

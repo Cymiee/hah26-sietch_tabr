@@ -36,4 +36,4 @@ export function toneVector(tone: ToneId, intensity = 1): number[] {
 
 export const toneLabel = (tone: ToneId) => tones.find((t) => t.id === tone)?.label ?? 'Neutral'
 export const toneAdverb = (tone: ToneId) => tones.find((t) => t.id === tone)?.adverb ?? 'plainly'
-export const textLimit = 480
+export const textLimit = 2000

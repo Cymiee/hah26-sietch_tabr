@@ -12,11 +12,9 @@ import { textLimit, toneAdverb, tones, toneVector, voices } from './voice'
 import type { Emotion, ToneId, VoiceId } from './voice'
 
 type TalkMode = 'hold' | 'tap'
-// Tap mode: ends by itself after this much stillness (no voice and no mouth movement)...
-const PAUSE_TO_SEND_MS = 1300
-// ...or gives up if nothing was said at all, or a sentence runs past the backend's 8 s limit.
-const NOTHING_SAID_MS = 7000
-const MAX_TURN_MS = 8000
+// A turn lasts until Space is released (hold mode) or pressed again (tap mode). The only automatic stop is this
+// safety cap, matching the backend's MAX_UTTERANCE_S (e.g. a tap-mode turn left on by accident).
+const MAX_TURN_MS = 120_000
 
 type Calibration = { index: number; total: number; text: string } | { done: true; weights: { audio: number; lips: number } } | null
 
@@ -44,11 +42,11 @@ export function App() {
   const [clock, setClock] = useState(() => new Date())
   useEffect(() => { const id = window.setInterval(() => setClock(new Date()), 1000); return () => window.clearInterval(id) }, [])
   // Between release and the result: what was heard so far, and when processing started (0 = not processing).
-  const [pending, setPending] = useState<{ text: string; since: number } | null>(null)
+  const [pending, setPending] = useState<{ text: string; since: number; turnMs: number } | null>(null)
   const [, setTick] = useState(0)
   const [talkMode, setTalkModeState] = useState<TalkMode>(() => (localStorage.getItem('equivox.talk') === 'tap' ? 'tap' : 'hold'))
   const setTalkMode = (m: TalkMode) => { setTalkModeState(m); localStorage.setItem('equivox.talk', m) }
-  const turn = useRef({ start: 0, heard: false, lastActive: 0 })
+  const turn = useRef({ start: 0 })
   const talkModeRef = useRef(talkMode)
   talkModeRef.current = talkMode
   const [toneMenu, setToneMenu] = useState(false)
@@ -89,7 +87,7 @@ export function App() {
   const { connected, send } = useRecognition((event) => {
     if (event.type === 'live') {
       setLive(event)
-      if (down.current && talkModeRef.current === 'tap') autoStop(event.activity)
+      if (down.current) safetyStop()
       if (event.profile) { setStutter(event.profile.stutter_filter); setSensitivity(event.profile.tic_sensitivity) }
     } else if (event.type === 'partial') { setPartial(event.text); partialRef.current = event.text }
     else if (event.type === 'customer') setCustomer(event.text)
@@ -130,23 +128,18 @@ export function App() {
       down.current = true
       setPtt(true)
       const now = performance.now()
-      turn.current = { start: now, heard: false, lastActive: now }
+      turn.current = { start: now }
     }
   }
-  function autoStop(activity?: { voice: boolean; mouth: boolean }) {
-    const now = performance.now()
-    const t = turn.current
-    if (activity && (activity.voice || activity.mouth)) { t.heard = true; t.lastActive = now }
-    const paused = t.heard && now - t.lastActive > PAUSE_TO_SEND_MS
-    const silent = !t.heard && now - t.start > NOTHING_SAID_MS
-    if (paused || silent || now - t.start > MAX_TURN_MS) endRef.current()
+  function safetyStop() {
+    if (performance.now() - turn.current.start > MAX_TURN_MS) { endRef.current(); flash('Sent after two minutes') }
   }
   function toggle() { if (down.current) end(); else begin() }
   function end() {
     if (!down.current) return
     down.current = false
     setPtt(false)
-    setPending({ text: partialRef.current, since: performance.now() })
+    setPending({ text: partialRef.current, since: performance.now(), turnMs: performance.now() - turn.current.start })
     send({ type: 'ptt_up' })
   }
   const endRef = useRef(end)
@@ -162,7 +155,8 @@ export function App() {
   useEffect(() => {
     if (!pending) return
     const tick = window.setInterval(() => setTick((n) => n + 1), 200)
-    const giveUp = window.setTimeout(() => { setPending(null); flash('That took too long, try again') }, 15000)
+    // Long turns take longer to process (lip reading scales with clip length), so the patience scales too.
+    const giveUp = window.setTimeout(() => { setPending(null); flash('That took too long, try again') }, 15000 + pending.turnMs)
     return () => { window.clearInterval(tick); window.clearTimeout(giveUp) }
   }, [pending, flash])
   const pendingFor = pending ? performance.now() - pending.since : 0
@@ -302,7 +296,7 @@ export function App() {
             ) : (
               <div className="slate" key="idle">
                 <span className="kicker">Ready</span>
-                <p className="caption caption-idle">{talkMode === 'tap' ? 'Tap space and speak, then simply pause.' : 'Hold space and speak, or simply mouth the words.'}</p>
+                <p className="caption caption-idle">{talkMode === 'tap' ? 'Tap space, speak, then tap again to send.' : 'Hold space and speak, or simply mouth the words.'}</p>
               </div>
             )}
           </div>
@@ -322,7 +316,7 @@ export function App() {
           onKeyUp={(e) => { if (talkMode === 'hold' && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); end() } }}>
           <Mic size={16} strokeWidth={1.6} />
           <Bars mode={mode} level={live?.level ?? 0} analyser={player.readAnalyser} />
-          <span>{ptt ? (talkMode === 'tap' ? 'pause or tap to send' : 'release to send') : talkMode === 'tap' ? 'tap to talk' : 'hold space'}</span>
+          <span>{ptt ? (talkMode === 'tap' ? 'tap to send' : 'release to send') : talkMode === 'tap' ? 'tap to talk' : 'hold space'}</span>
         </button>
         {busy && <button type="button" className="icon" aria-label="Stop speaking" onClick={stop}><Square size={13} /></button>}
         <input className="type" aria-label="Type a sentence to speak" placeholder="or type it…" value={text} maxLength={textLimit}

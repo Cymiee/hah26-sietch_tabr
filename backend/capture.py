@@ -309,7 +309,7 @@ class FaceWorker(threading.Thread):
         super().__init__(daemon=True, name="face")
         self.camera = camera
         self.on_face = on_face
-        self.buffer = TimedBuffer(maxlen=60 * 12)
+        self.buffer = TimedBuffer(maxlen=60 * 130)  # landmarks only, so a 2-minute turn fits
         self.last_t = 0.0
         self.ms_per_frame = 0.0
         self.mode = "idle"
@@ -354,7 +354,7 @@ class MicStream:
 
     def __init__(self, device_spec: str, name: str, on_block: Callable[[bytes, float], None] | None = None,
                  sample_rate: int = SETTINGS.sample_rate, block_ms: int = SETTINGS.audio_block_ms,
-                 seconds: float = 30.0) -> None:
+                 seconds: float = 130.0) -> None:
         self.name = name
         self.device_spec = device_spec
         self.sample_rate = sample_rate
@@ -446,11 +446,18 @@ class Recorder:
         t1 = min(t1, t0 + SETTINGS.max_utterance_s)
         self.faces.wait_until(t1)
 
-        cam = self.camera.buffer.window(t0 - 0.05, t1 + 0.05)
-        cam_times = [t for t, _ in cam]
-        idx = resample_nearest(cam_times, t0, t1, SETTINGS.video_fps)
-        frames = [cam[i][1] for i in idx]  # type: ignore[misc]
-        times = [cam_times[i] for i in idx]
+        if t1 - t0 <= SETTINGS.lip_max_s:
+            cam = self.camera.buffer.window(t0 - 0.05, t1 + 0.05)
+            cam_times = [t for t, _ in cam]
+            idx = resample_nearest(cam_times, t0, t1, SETTINGS.video_fps)
+            frames = [cam[i][1] for i in idx]  # type: ignore[misc]
+            times = [cam_times[i] for i in idx]
+        else:
+            # Long turn: voice only. Raw frames are not kept this long (memory), but the face track is,
+            # so tics, expression and audio-visual sync still work.
+            frames = []
+            n = max(1, int(round((t1 - t0) * SETTINGS.video_fps)))
+            times = [t0 + k / SETTINGS.video_fps for k in range(n)]
 
         face_track = self.faces.buffer.window(t0 - 0.2, t1 + 0.1)
         face_times = [t for t, _ in face_track]
