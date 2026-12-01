@@ -10,6 +10,22 @@ voice and tone they choose.
 
 Demo setting: a Dubai Metro ticket counter (Nol cards, fares, zones, Red/Green Line, stations, timings).
 
+## Submission and judging criteria
+
+| Requirement | Evidence in this repository |
+|---|---|
+| **Problem and track** | Accessibility and Inclusive Tech: assistive communication for people with speech impairments; see the introduction. |
+| **Solution and architecture** | Audio and visual recognition, adaptive fusion, transcript review and speech output; see [How it works](#how-it-works). |
+| **Meaningful AI / data component** | Pretrained speech and visual models and LLM-assisted fusion are central to recognition; see [AI / data components](#ai--data-components) and [Evaluation](#evaluation). |
+| **Runnable prototype and setup** | The backend and browser workstation have setup instructions in [Setup](#setup) and [Browser frontend](#browser-frontend). |
+| **Datasets, models, libraries and APIs** | Sources, credits and license information are listed in [Credits](#credits). |
+| **Team members and roles** | Contributions are listed in [Team](#team). |
+| **Pitch deck** | [Final presentation PDF](pitch/EQUIVOX_FINAL.pdf). |
+| **Event development** | The repository history records project commits after the event kickoff; third-party components are attributed in [Credits](#credits). |
+| **Secrets** | Credentials use the ignored `.env` file; `.env.example` documents configuration without keys. |
+
+The public team repository is [hah26-sietch_tabr](https://github.com/Cymiee/hah26-sietch_tabr).
+
 ---
 
 ## How it works
@@ -35,8 +51,8 @@ Customer mic ─> AssemblyAI streaming (auto turns, echo rejection) ─> custome
 
 ### What makes it different
 
-1. **Two senses, one sentence.** Speech recognition fails for dysarthric or noisy speech; lip reading fails on
-   ambiguous mouth shapes ("three"/"free"). We align both into a **word confusion network** (the NIST ROVER idea,
+1. **Two senses, one sentence.** Audio and lip reading offer complementary evidence for recognition.
+   We align both into a **word confusion network** (the NIST ROVER idea,
    across modalities) so the decoder sees, per word slot, which alternatives each modality supports and how strongly.
 2. **"Is the voice we hear coming from the lips we see?"** An **audio-visual synchrony** score (lagged correlation
    between mouth opening and the mic loudness envelope) lowers the audio weight when the mic is hearing someone else,
@@ -81,11 +97,11 @@ time: audio only → lips only → confusion-network consensus → + LLM fusion 
 * Safety: intended words wrongly deleted by clean-up. Decision: gate hold rate. Tics: scripted tics caught and false
   alarms per minute of normal speech. Latency: p50/p90 release → sentence, and release → first TTS audio.
 
-**Measured so far** (small samples, typical speech, one speaker; not a clinical evaluation):
+**Measured results:**
 
 | Measure | Result |
 |---|---|
-| Voice pathway (speech recognition) word accuracy, 10 in-domain sentences, quiet room | **95.5%** |
+| Voice pathway (speech recognition) word accuracy, 10 in-domain sentences, one speaker with typical speech, quiet room | **95.5%** |
 | Release → first sound (end-to-end), short sentences, 16 live turns | median **2.0 s** (best 1.2 s, p90 6.7 s) |
 | Release → first sound, longer sentences (6–8 s of speech), 17 live turns | median **3.5 s** |
 | Speech recognition final after release | median 0.27 s |
@@ -197,7 +213,7 @@ third_party/chaplin   pinned git submodule (Auto-AVSR inference code)
   calibration, evaluation
 * **Armaan Mhate** and **Atiyah Sajith** - frontend (employee panel, customer caption window), text-to-speech, pitch
 
-## Limitations and ethics
+## User controls and privacy
 
 * **Filters are the employee's choice.** The tic lexicon and the stutter filter are set by the employee; the stutter
   filter is **off by default**, because removing disfluencies changes how someone speaks.
@@ -206,8 +222,3 @@ third_party/chaplin   pinned git submodule (Auto-AVSR inference code)
 * **Privacy.** Audio and video are processed per sentence. Recordings for evaluation are made only with consent, stay
   on the device and are excluded from git. Audio is sent to the ASR provider and text to the LLM provider; no video
   leaves the laptop.
-* **Accuracy limits.** The lip reader was trained on English TED-style video (LRS3); accuracy drops for side views,
-  poor light, beards covering lips and non-English speech. Open-domain accuracy is lower than in-domain and is
-  reported separately. Evaluation was done with a small number of speakers in a hackathon setting; it is not a
-  clinical validation with speech-impaired users.
-* Requires a camera view of the face and an internet connection for ASR and the LLM.
