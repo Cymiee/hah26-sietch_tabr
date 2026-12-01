@@ -16,7 +16,7 @@ Demo setting: a Dubai Metro ticket counter (Nol cards, fares, zones, Red/Green L
 |---|---|
 | **Problem and track** | Accessibility and Inclusive Tech: assistive communication for people with speech impairments; see the introduction. |
 | **Solution and architecture** | Audio and visual recognition, adaptive fusion, transcript review and speech output; see [How it works](#how-it-works). |
-| **Meaningful AI / data component** | Pretrained speech and visual models and LLM-assisted fusion are central to recognition; see [AI / data components](#ai--data-components) and [Evaluation](#evaluation). |
+| **Meaningful AI / data component** | Parallel speech recognition and LRS3-pretrained lip reading provide evidence for signal-weighted, LLM-assisted reconstruction. Word accuracy and end-to-end latency are measured; see [AI / data components](#ai--data-components) and [Evaluation](#evaluation). |
 | **Runnable prototype and setup** | The backend and browser workstation have setup instructions in [Setup](#setup) and [Browser frontend](#browser-frontend). |
 | **Datasets, models, libraries and APIs** | Sources, credits and license information are listed in [Credits](#credits). |
 | **Team members and roles** | Contributions are listed in [Team](#team). |
@@ -71,6 +71,8 @@ Customer mic ─> AssemblyAI streaming (auto turns, echo rejection) ─> custome
    The lip reader's visual encoder runs on the Apple-Silicon GPU (MPS) and the beam search on CPU.
 
 ### AI / data components
+
+AI is central to EquiVox: speech recognition analyses audio while Auto-AVSR interprets lip movements using a model pretrained on LRS3. Signal quality and calibrated profile weights determine how much evidence each pathway contributes to LLM-assisted reconstruction. Evaluation measures word accuracy and the time from releasing push-to-talk to first speech output; see the measurements below for the test conditions.
 
 | Component | Model / method | Training |
 |---|---|---|
