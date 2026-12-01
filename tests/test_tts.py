@@ -25,6 +25,12 @@ def test_tone_changes_the_clip():
     assert tts.cache_key("Sorry for the delay.", "alba", "made-up") == tts.cache_key("Sorry for the delay.", "alba")
 
 
+def test_providers_cache_separately():
+    assert tts.cache_key("Have a safe journey.", "alba", fam="elevenlabs") != tts.cache_key("Have a safe journey.", "alba")
+    assert tts.family("openrouter:elevenlabs/eleven-flash-v2.5") == "elevenlabs"
+    assert tts.family("gemini:gemini-3.8-flash-tts") == tts.family("openrouter:google/gemini-3.8-flash-tts") == "gemini"
+
+
 def test_cache_round_trip_survives_memory_loss():
     pcm = b"\x01\x00" * tts.SAMPLE_RATE
     tts.cache_put("k", pcm)

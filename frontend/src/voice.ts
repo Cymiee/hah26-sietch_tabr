@@ -1,7 +1,8 @@
 // IndexTTS emotion vector order (8 values in 0..1).
 export const emotions = ['Happy', 'Angry', 'Sad', 'Afraid', 'Disgusted', 'Melancholic', 'Surprised', 'Calm'] as const
 
-// Output voices. Each is a Gemini TTS voice (backend/tts.py VOICES); alba and rowan also have IndexTTS reference
+// Output voices. Each is an ElevenLabs voice (backend/tts.py ELEVENLABS_VOICES: alice, george, matilda, chris, lily)
+// and a Gemini TTS voice for the fallback (`gemini`); alba and rowan also have IndexTTS reference
 // recordings (frontend/server/app.py). `browser` lists similar system voices for the offline fallback, best first.
 export const voices = [
   { id: 'alba', name: 'Alba', gemini: 'Kore', browser: ['Google UK English Female', 'Serena', 'Kate', 'Samantha'], pitch: 1 },

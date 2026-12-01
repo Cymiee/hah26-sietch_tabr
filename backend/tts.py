@@ -1,27 +1,26 @@
-"""Streaming text-to-speech with Gemini TTS voices, mounted by the server at /tts.
+"""Streaming text-to-speech, mounted by the server at /tts.
 
     POST /tts/stream   {"text": "...", "voice": "alba" | "rowan" | "sana" | "idris" | "mira", "tone": "neutral" | ...}
     ->  raw PCM, signed 16-bit little-endian, mono, 24 kHz, streamed as it is generated
 
 Routes, tried in order (each "provider:model"; override with TTS_MODELS):
-  1. OpenRouter /audio/speech (OPENROUTER_API_KEY): Gemini TTS with the tone passed as a separate
-     delivery instruction, so the voice sounds warm / apologetic / firm without reading the
-     direction aloud. Paid per character, so no free-tier daily limit.
-  2. Gemini API directly (GEMINI_API_KEY): the same voices, plain delivery (the direct API reads
-     style directions in the text aloud and rejects system instructions).
+  1. ElevenLabs Flash v2.5, then Turbo v2.5, through OpenRouter /audio/speech (OPENROUTER_API_KEY):
+     natural voices, first audio in ~1.3 s, about $0.04 per 1000 characters. ElevenLabs takes no
+     style instructions, so the tone sets the speaking pace (slower when apologetic, quicker when urgent).
+  2. Gemini TTS directly (GEMINI_API_KEY), free tier: plain delivery (this API reads style directions
+     in the text aloud and rejects system instructions). Gemini through OpenRouter ("openrouter:google/...")
+     is supported too, with the tone as a delivery instruction.
 When a route answers 429/402/5xx the next is tried, and the failing route is skipped for a while
-(an hour for a daily or billing limit, a minute otherwise). Without this the frontend fell back
-to the browser's robotic voice whenever the free quota ran out.
+(an hour for a daily limit, five minutes when out of credits, a minute otherwise). Without this the
+frontend fell back to the browser's robotic voice whenever a quota ran out.
 
-Finished clips are cached in memory and on disk (cache/tts/, git-ignored), keyed by voice, tone
-and normalised text, so a repeated sentence plays at once and costs nothing. Pre-fill it with
+Finished clips are cached in memory and on disk (cache/tts/, git-ignored), keyed by provider voice,
+tone and normalised text, so a repeated sentence plays at once and costs nothing. Pre-fill it with
 
-    python -m backend.tts "Sentence one." "Sentence two." [--tone warm]
+    python -m backend.tts "Sentence one." "Sentence two." [--voice sana] [--tone warm]
 
-Measured on the demo laptop: first audio after ~0.7-1.1 s when streaming, versus 3-4 s when
-waiting for the complete clip, so the frontend plays the chunks as they arrive. The API keys
-stay on the server. The expressive IndexTTS voice on Modal (frontend/server/app.py) is still
-preferred by the frontend whenever it is reachable.
+The API keys stay on the server. The expressive IndexTTS voice on Modal (frontend/server/app.py) is
+still preferred by the frontend whenever it is reachable.
 """
 
 from __future__ import annotations
@@ -53,20 +52,21 @@ def _openrouter_key() -> str:
 def _default_routes() -> str:
     routes = []
     if _openrouter_key():
-        routes += ["openrouter:google/gemini-3.8-flash-lite-tts", "openrouter:google/gemini-3.8-flash-tts"]
+        routes += ["openrouter:elevenlabs/eleven-flash-v2.5", "openrouter:elevenlabs/eleven-turbo-v2.5"]
     routes += ["gemini:" + os.environ.get("TTS_MODEL", "gemini-3.8-flash-lite-tts"),
                "gemini:gemini-3.8-flash-tts", "gemini:gemini-2.5-flash-preview-tts"]
     return ",".join(routes)
 
 
 MODELS = [m.strip() for m in os.environ.get("TTS_MODELS", _default_routes()).split(",") if m.strip()]
-TONES = {  # delivery instruction per tone (OpenRouter route only)
+TONES = {  # delivery instruction per tone (Gemini through OpenRouter)
     "neutral": "Speak clearly and naturally, like a friendly, helpful metro ticket-counter assistant.",
     "warm": "Speak warmly and kindly, with a gentle smile in the voice.",
     "apologetic": "Speak apologetically and sympathetically, softly and sincerely.",
     "firm": "Speak firmly and calmly, clear and confident.",
     "urgent": "Speak with urgency: quickly, clearly and alert.",
 }
+TONE_SPEED = {"neutral": 1.0, "warm": 0.97, "apologetic": 0.92, "firm": 0.98, "urgent": 1.1}  # ElevenLabs
 _OPENROUTER_SPEECH = "https://openrouter.ai/api/v1/audio/speech"
 VOICES = {  # frontend voice id -> Gemini prebuilt voice (frontend/src/voice.ts)
     "alba": os.environ.get("TTS_VOICE_ALBA", "Kore"),
@@ -74,6 +74,9 @@ VOICES = {  # frontend voice id -> Gemini prebuilt voice (frontend/src/voice.ts)
     "sana": os.environ.get("TTS_VOICE_SANA", "Sulafat"),
     "idris": os.environ.get("TTS_VOICE_IDRIS", "Achird"),
     "mira": os.environ.get("TTS_VOICE_MIRA", "Aoede"),
+}
+ELEVENLABS_VOICES = {  # same five characters, ElevenLabs premade voices
+    "alba": "alice", "rowan": "george", "sana": "matilda", "idris": "chris", "mira": "lily",
 }
 SAMPLE_RATE = 24_000
 CACHE_DIR = ROOT / "cache" / "tts"
@@ -104,12 +107,22 @@ def _http() -> httpx.AsyncClient:
 
 
 # ------------------------------------------------------------------ cache
-def cache_key(text: str, voice: str, tone: str = "neutral") -> str:
-    """Same voice + tone + words (ignoring case and spacing) -> same clip."""
+def family(route: str) -> str:
+    return "elevenlabs" if "elevenlabs/" in route else "gemini"
+
+
+def voice_name(fam: str, voice: str) -> str:
+    table = ELEVENLABS_VOICES if fam == "elevenlabs" else VOICES
+    return table.get(voice, table["alba"])
+
+
+def cache_key(text: str, voice: str, tone: str = "neutral", fam: str = "gemini") -> str:
+    """Same provider voice + tone + words (ignoring case and spacing) -> same clip."""
     norm = re.sub(r"\s+", " ", text.strip().lower())
     tone = tone if tone in TONES else "neutral"
-    tag = "" if tone == "neutral" else f"{tone}|"  # neutral keeps the original key, so older clips stay valid
-    return hashlib.sha1(f"{VOICES.get(voice, VOICES['alba'])}|{tag}{norm}".encode()).hexdigest()
+    tag = "" if tone == "neutral" else f"{tone}|"  # neutral Gemini keeps the original key, so older clips stay valid
+    prefix = "" if fam == "gemini" else f"{fam}:"
+    return hashlib.sha1(f"{prefix}{voice_name(fam, voice)}|{tag}{norm}".encode()).hexdigest()
 
 
 def cache_get(key: str) -> bytes | None:
@@ -164,14 +177,20 @@ async def _pcm_chunks(route: str, text: str, voice: str, tone: str = "neutral"):
 
 
 async def _openrouter_chunks(route: str, model: str, text: str, voice: str, tone: str):
-    body = {"model": model, "input": text, "voice": VOICES.get(voice, VOICES["alba"]),
-            "instructions": TONES.get(tone, TONES["neutral"]), "response_format": "pcm"}
+    body = {"model": model, "input": text, "voice": voice_name(family(route), voice), "response_format": "pcm"}
+    if family(route) == "elevenlabs":
+        body["speed"] = TONE_SPEED.get(tone, 1.0)
+    else:
+        body["instructions"] = TONES.get(tone, TONES["neutral"])
     async with _http().stream("POST", _OPENROUTER_SPEECH, json=body,
                               headers={"Authorization": f"Bearer {_openrouter_key()}"}) as resp:
         if resp.status_code != 200:
             detail = (await resp.aread()).decode(errors="replace").replace(_openrouter_key(), "[key]")
             _rest(route, detail if resp.status_code != 402 else "credit")
             raise Unavailable(f"{route}: HTTP {resp.status_code} {detail[:120]}")
+        rate = re.search(r"rate=(\d+)", resp.headers.get("content-type", ""))
+        if rate and int(rate.group(1)) != SAMPLE_RATE:  # the stream to the browser is fixed at 24 kHz
+            raise Unavailable(f"{route}: {rate.group(1)} Hz audio")
         async for chunk in resp.aiter_bytes():
             if chunk:
                 yield chunk
@@ -215,7 +234,7 @@ async def _open_stream(text: str, voice: str, tone: str = "neutral"):
             errors.append(f"{model}: no audio")
         except httpx.HTTPError as exc:
             errors.append(f"{model}: {type(exc).__name__}")
-    raise HTTPException(502, "Gemini TTS unavailable: " + ("; ".join(errors) or "all models resting"))
+    raise HTTPException(502, "TTS unavailable: " + ("; ".join(errors) or "all models resting"))
 
 
 class SpeakRequest(BaseModel):
@@ -241,8 +260,8 @@ async def stream(req: SpeakRequest) -> StreamingResponse:
     if not (_api_key() or _openrouter_key()):
         raise HTTPException(503, "No key for TTS (set OPENROUTER_API_KEY or GEMINI_API_KEY)")
     text = req.text.strip()
-    key = cache_key(text, req.voice, req.tone)
-    if (pcm := cache_get(key)) is not None:
+    routes = available_models() or MODELS
+    if (pcm := cache_get(cache_key(text, req.voice, req.tone, family(routes[0])))) is not None:
         return _response(_replay(pcm), "cache")
 
     # Wait for the first chunk before answering, so a failure is a proper HTTP error the
@@ -250,11 +269,13 @@ async def stream(req: SpeakRequest) -> StreamingResponse:
     try:
         model, first, chunks = await _open_stream(text, req.voice, req.tone)
     except HTTPException:
-        # Every route is down: the same sentence in another tone still beats the robotic voice.
-        for other in TONES:
-            if (pcm := cache_get(cache_key(text, req.voice, other))) is not None:
-                return _response(_replay(pcm), "cache")
+        # Every route is down: the same sentence from another provider or tone beats the robotic voice.
+        for fam in ("elevenlabs", "gemini"):
+            for other in [req.tone, *TONES]:
+                if (pcm := cache_get(cache_key(text, req.voice, other, fam))) is not None:
+                    return _response(_replay(pcm), "cache")
         raise
+    key = cache_key(text, req.voice, req.tone, family(model))
 
     async def body():
         parts = [first]
@@ -285,20 +306,20 @@ async def keep_warm() -> None:
 
 @router.get("/health")
 async def health() -> dict:
-    return {"provider": "gemini", "models": MODELS, "available": available_models(),
-            "configured": bool(_api_key() or _openrouter_key()), "voices": VOICES, "cached_clips": len(_memory)}
+    return {"models": MODELS, "available": available_models(), "configured": bool(_api_key() or _openrouter_key()),
+            "voices": {"elevenlabs": ELEVENLABS_VOICES, "gemini": VOICES}, "cached_clips": len(_memory)}
 
 
 async def _precache(lines: list[str], voice: str, tone: str) -> None:
+    fam = family((available_models() or MODELS)[0])
     for text in lines:
-        key = cache_key(text, voice, tone)
-        if cache_get(key) is not None:
+        if cache_get(cache_key(text, voice, tone, fam)) is not None:
             print(f"  cached already  {text}")
             continue
         try:
             model, first, chunks = await _open_stream(text, voice, tone)
             pcm = first + b"".join([c async for c in chunks])
-            cache_put(key, pcm)
+            cache_put(cache_key(text, voice, tone, family(model)), pcm)
             print(f"  {len(pcm) / 2 / SAMPLE_RATE:4.1f} s  {model:30s} {text}")
         except HTTPException as exc:
             print(f"  failed  {text}: {exc.detail}")

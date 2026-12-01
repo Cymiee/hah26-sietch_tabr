@@ -56,7 +56,7 @@ flowchart LR
 | MediaPipe Face Landmarker | Tracks facial landmarks, head pose and blendshapes. The backend uses these measurements for mouth crops, movement markers and expression cues. |
 | Auto-AVSR via Chaplin | Decodes mouth movements into ranked text candidates using a pretrained LRS3 visual speech checkpoint. |
 | Gemini 3.5 Flash-Lite | Reconstructs the reply from ranked word alternatives, quality scores, customer context and retrieved phrases. |
-| IndexTTS 2.5, streamed Gemini TTS and browser speech | Speak the reply. The IndexTTS route maps the employee’s selected tone to an emotion vector. The frontend can also route playback through Gemini or the browser. |
+| IndexTTS 2.5, ElevenLabs Flash v2.5 (via OpenRouter), Gemini TTS and browser speech | Speak the reply in one of five voices. The IndexTTS route maps the employee’s selected tone to an emotion vector; the streamed ElevenLabs route (first audio in ~0.7–1.1 s) adjusts pace to the tone. Gemini TTS and the browser voice are fallbacks, and finished clips are cached. |
 
 The system personalizes recognition through a [10-sentence calibration set](data/calibration_sentences.txt) that measures each recognition pathway’s word error rate and builds a baseline for facial movement. The team’s [Dubai Metro phrase bank](data/phrase_bank.txt) and [vocabulary](data/vocab.txt) supply station names, fare terms and example replies for retrieval and speech recognition context.
 
@@ -99,7 +99,7 @@ cd hah26-sietch_tabr
 cp .env.example .env
 ```
 
-Use a webcam, microphone and `ffmpeg`. On macOS, grant your terminal camera and microphone access in System Settings. Store provider credentials in the gitignored `.env` file. Use `ASSEMBLYAI_API_KEY` for streaming speech recognition and configure fusion with `LLM_API_KEY` and the provider settings. An `OPENROUTER_API_KEY` also configures OpenRouter transcription and fusion. Use `GEMINI_API_KEY` or `TTS_API_KEY` for streamed Gemini speech. For expressive IndexTTS, authenticate with the Modal workspace that hosts the worker. [Configuration template](.env.example)
+Use a webcam, microphone and `ffmpeg`. On macOS, grant your terminal camera and microphone access in System Settings. Store provider credentials in the gitignored `.env` file. Use `ASSEMBLYAI_API_KEY` for streaming speech recognition and configure fusion with `LLM_API_KEY` and the provider settings. An `OPENROUTER_API_KEY` also configures OpenRouter transcription and fusion. `OPENROUTER_API_KEY` also enables streamed ElevenLabs speech; `GEMINI_API_KEY` or `TTS_API_KEY` enables Gemini speech as a fallback. For expressive IndexTTS, authenticate with the Modal workspace that hosts the worker. [Configuration template](.env.example)
 
 ### Browser frontend
 
@@ -144,7 +144,7 @@ The [final pitch deck](pitch/EQUIVOX_FINAL.pdf) is in the submission’s `/pitch
 | Visual speech recognition | [Auto-AVSR by Ma et al.](https://github.com/mpc001/auto_avsr) (Apache-2.0 code) via [Chaplin by Amanvir Parhar](https://github.com/amanvirparhar/chaplin) (MIT), including ESPnet components (Apache-2.0). The pretrained weights are installed by the [model download script](scripts/download_models.py). |
 | Training dataset | [LRS3-TED by Afouras, Chung and Zisserman](https://arxiv.org/abs/1809.00496) supplies training data for the lip-reading checkpoint. Dataset and source media are credited through the authors and the [TED usage policy](https://www.ted.com/about/our-organization/our-policies-terms/ted-talks-usage-policy). |
 | Face analysis | [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache-2.0). |
-| Hosted models and APIs | AssemblyAI, Google Gemini, OpenRouter and Modal operate under their provider terms. [IndexTTS 2.5 by IndexTeam](https://huggingface.co/IndexTeam/IndexTTS-2.5/tree/main) uses the Bilibili Model License. |
+| Hosted models and APIs | AssemblyAI, Google Gemini, ElevenLabs, OpenRouter and Modal operate under their provider terms. [IndexTTS 2.5 by IndexTeam](https://huggingface.co/IndexTeam/IndexTTS-2.5/tree/main) uses the Bilibili Model License. |
 | Voice references | [Kokoro samples packaged by Danny-Dasilva](https://huggingface.co/Danny-Dasilva/inflect-kokoro-voices/tree/ae721e8/samples), with the [Apache-2.0 notice in the repository](frontend/server/voices/LICENSE.txt). |
 | Processing and evaluation | jiwer and modern OpenCV (Apache-2.0), RapidFuzz and FastAPI (MIT), and PyTorch, NumPy and SciPy (BSD-3-Clause project licenses). |
 | Browser stack | React, Vite and TypeScript (MIT), [Lucide](https://lucide.dev/license/) (ISC, with MIT attribution for Feather-derived icons), and [Big Shoulders Display](https://fontsource.org/fonts/big-shoulders-display) and [Martian Mono](https://fontsource.org/fonts/martian-mono) (OFL-1.1). |
