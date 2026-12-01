@@ -76,7 +76,7 @@ export function App() {
     void player.enable().then(() => {
       if (attempt !== outputEpoch.current) return
       player.enqueue({
-        text: message, voiceId: choice.current.voiceId, emotionVector: toneVector(emotion.tone, emotion.intensity),
+        text: message, voiceId: choice.current.voiceId, emotionVector: toneVector(emotion.tone, emotion.intensity), tone: emotion.tone,
         onStarted: id === undefined ? undefined : () => sendRef.current({ type: 'audio_started', id, t: Date.now() }),
       })
     }).catch(() => flash('Click anywhere to enable sound'))

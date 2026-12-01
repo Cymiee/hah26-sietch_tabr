@@ -4,13 +4,13 @@ import type { VoiceId } from './voice'
 
 export type Provider = 'indextts' | 'gemini' | 'browser'
 type SpeechState = { phase: 'idle' | 'synthesizing' | 'speaking'; provider?: Provider; fallback?: boolean }
-type SpeechJob = { text: string; voiceId: VoiceId; emotionVector: number[]; onStarted?: () => void }
+type SpeechJob = { text: string; voiceId: VoiceId; emotionVector: number[]; tone?: string; onStarted?: () => void }
 
 // Voices, in order of preference:
 //  1. IndexTTS 2.5 on Modal (frontend/server/app.py): expressive, uses the tone's emotion vector. Used once a
 //     warm-up call has succeeded; needs a Modal login.
-//  2. Gemini TTS streamed through the backend (backend/tts.py): plain delivery, first audio in ~0.7 s, played
-//     chunk by chunk as it arrives.
+//  2. Gemini TTS voices streamed through the backend (backend/tts.py), via OpenRouter with the tone as a delivery
+//     instruction (or the Gemini API directly); first audio in ~1 s, played chunk by chunk as it arrives.
 //  3. The browser's own voice, so the counter is never left in silence.
 const INDEXTTS_DEADLINE_MS = 6000
 // Streaming playback without artefacts: the context runs at the TTS sample rate (no per-chunk resampling, which
@@ -140,7 +140,7 @@ export class SpeechOutput {
     const response = await fetch(`${backendUrl}/tts/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: job.text, voice: job.voiceId }),
+      body: JSON.stringify({ text: job.text, voice: job.voiceId, tone: job.tone ?? 'neutral' }),
       signal,
     })
     if (!response.ok || !response.body) return false
