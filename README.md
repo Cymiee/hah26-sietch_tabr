@@ -1,10 +1,10 @@
-# VoiceBridge
+# EquiVox
 
 **Track: Accessibility · HAH26, BITS Pilani Dubai Campus · Team Sietch Tabr**
 
 People with speech impairments (dysarthria, stuttering, Tourette syndrome, loss of voice) are often fully qualified for
 customer-facing counter jobs, at a metro ticket desk, a bank or a reception, but are not understood instantly.
-VoiceBridge lets them speak, or **silently mouth**, a sentence; it reads their **lips and voice together**, removes
+EquiVox lets them speak, or **silently mouth**, a sentence; it reads their **lips and voice together**, removes
 involuntary tic words, reconstructs the sentence they meant, and speaks it clearly through the counter speaker in a
 voice and tone they choose.
 
@@ -133,6 +133,17 @@ Other entry points:
 | `python scripts/bench_vsr.py --video utterances/0001/video.mp4` | lip-reading latency per stage |
 | `python scripts/bench_llm.py --candidates groq:<model> anthropic:<model>` | fusion-LLM latency shoot-out |
 
+### Browser frontend
+
+To run the browser workstation, install Node.js 20+, npm and [uv](https://docs.astral.sh/uv/). From the repository root, with `.env` configured as above, run:
+
+```bash
+cd frontend
+./start
+```
+
+Open http://127.0.0.1:8787/. The launcher starts the backend as well, so stop a separately running backend first. Press Ctrl-C in the terminal to stop the application and release the camera and microphone. For voice output, configure `GEMINI_API_KEY` or `TTS_API_KEY` in `.env`; the optional IndexTTS worker on Modal also requires access to the deployed worker and Modal credentials. See [frontend/README.md](frontend/README.md) for details.
+
 ### Frontend integration
 
 Frontend and TTS developers: see **[docs/FRONTEND.md](docs/FRONTEND.md)**. `python -m backend.mock_server` serves the same
@@ -172,7 +183,11 @@ third_party/chaplin   pinned git submodule (Auto-AVSR inference code)
 * **AssemblyAI** streaming speech-to-text API.
 * **Google Gemini**: `gemini-3.5-flash-lite` (OpenAI-compatible endpoint) as the fusion LLM, and `gemini-3.8-flash-lite-tts` streamed
   as the fast voice (`backend/tts.py`, first audio ~0.7 s). **IndexTTS 2.5** on Modal as the expressive voice (`frontend/server/app.py`).
-* **jiwer** (WER), **RapidFuzz** (fuzzy matching and alignment), FastAPI, OpenCV, PyTorch, NumPy/SciPy.
+* **jiwer** (WER), Apache-2.0; **RapidFuzz** (fuzzy matching and alignment), MIT.
+* **FastAPI**, MIT; **OpenCV**, Apache-2.0 (OpenCV 4.5.0 and later).
+* **PyTorch**, BSD-3-Clause (project license); **NumPy** and **SciPy**, BSD-3-Clause. Distributions may include third-party components under additional licenses.
+* **React**, **Vite**, **TypeScript** and **Lucide**, MIT.
+* **AssemblyAI**, **Google Gemini**, **OpenRouter** and **Modal** are hosted services governed by their respective provider terms. Model checkpoints and datasets may have separate usage terms.
 * The Dubai Metro phrase bank is a demo dataset written for this project; fares and timings in it are
   illustrative, not official RTA information.
 
